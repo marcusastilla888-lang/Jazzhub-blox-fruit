@@ -14,6 +14,7 @@ local player = Players.LocalPlayer
 local Config = {
 	-- Tab 1: Auto Farm
 	Farming = false,
+	AutoSeaSwitch = true,
 	AutoHaki = true,
 	BringMobs = false,
 	AutoStats = false,
@@ -61,6 +62,7 @@ local Config = {
 	-- Tab 8: Fruits & ESP
 	FruitESP = true,
 	AutoCollectFruit = false,
+	AutoChest = false,
 	PlayerESP = false,
 	ChestESP = false,
 
@@ -82,6 +84,7 @@ local RuntimeState = {
 	LastMoonActive = false,
 	LastMirageName = nil,
 	LastChipBoughtAt = 0,
+	LastSeaTravelAt = 0,
 	ESPInstances = {},
 }
 
@@ -276,6 +279,47 @@ local function getLevel()
 		return altLevel.Value
 	end
 	return 1
+end
+
+local function getRecommendedSea(lvl)
+	if lvl >= 1500 then
+		return 3
+	elseif lvl >= 700 then
+		return 2
+	end
+	return 1
+end
+
+local function getCurrentSea()
+	local map = Workspace:FindFirstChild("Map")
+	if map then
+		if map:FindFirstChild("TikiOutpost") or map:FindFirstChild("Turtle") or map:FindFirstChild("Castle") then
+			return 3
+		end
+		if map:FindFirstChild("Dressrosa") or map:FindFirstChild("Cafe") or map:FindFirstChild("SnowMountain") then
+			return 2
+		end
+		if map:FindFirstChild("MarineStarter") or map:FindFirstChild("Jungle") or map:FindFirstChild("Prison") then
+			return 1
+		end
+	end
+	return 0
+end
+
+local function tryTravelToSea(targetSea)
+	if (os.clock() - RuntimeState.LastSeaTravelAt) < 8 then
+		return false
+	end
+	RuntimeState.LastSeaTravelAt = os.clock()
+
+	local remoteName = (targetSea == 3 and "TravelZou")
+		or (targetSea == 2 and "TravelDressrosa")
+		or "TravelMain"
+
+	setStatus("Traveling to Sea " .. tostring(targetSea) .. "...")
+	notify("Jazz hub Sea Switch", "Requesting travel to Sea " .. tostring(targetSea) .. "...")
+	invokeCommF(remoteName)
+	return true
 end
 
 local function getBestQuest()
@@ -1039,15 +1083,15 @@ function EventModule.stepSeaEvents()
 	return false
 end
 
--- Module 7: ESP & Fruit Sniper
+-- Module 7: ESP, Fruit Sniper & Auto Chest
 local ESPModule = {}
 
 local function createBillboard(adornee, text, color)
 	if not adornee or not adornee.Parent then return end
-	if adornee:FindFirstChild("RedzStyleESP") then return end
+	if adornee:FindFirstChild("JazzHubESP") then return end
 
 	local gui = Instance.new("BillboardGui")
-	gui.Name = "RedzStyleESP"
+	gui.Name = "JazzHubESP"
 	gui.Size = UDim2.new(0, 145, 0, 28)
 	gui.StudsOffset = Vector3.new(0, 3, 0)
 	gui.AlwaysOnTop = true
@@ -1084,12 +1128,61 @@ local function isFruitInstance(inst)
 	return false
 end
 
+local function isChestInstance(inst)
+	if not inst or not inst.Parent then return false end
+	if inst:IsA("BasePart") or inst:IsA("Model") then
+		return string.find(string.lower(inst.Name), "chest") ~= nil
+	end
+	return false
+end
+
 local function getPartFromInstance(inst)
 	if not inst or not inst.Parent then return nil end
 	if inst:IsA("BasePart") then return inst end
 	if inst:IsA("Model") then return inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart") end
 	if inst:IsA("Tool") then return inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart") end
 	return nil
+end
+
+local function getNearestChest()
+	local _, myRoot = getCharacterParts()
+	if not myRoot then return nil, nil end
+
+	local bestChest, bestPart = nil, nil
+	local bestDist = math.huge
+
+	for _, obj in ipairs(Workspace:GetChildren()) do
+		if isChestInstance(obj) then
+			local part = getPartFromInstance(obj)
+			if part and part.Parent then
+				local dist = (myRoot.Position - part.Position).Magnitude
+				if dist < bestDist then
+					bestDist = dist
+					bestChest, bestPart = obj, part
+				end
+			end
+		end
+	end
+
+	return bestChest, bestPart
+end
+
+function ESPModule.stepAutoChest()
+	if not Config.AutoChest or not RuntimeState.Running then return false end
+
+	local chest, part = getNearestChest()
+	if not chest or not part then
+		setStatus("Auto Chest: Scanning workspace")
+		task.wait(0.4)
+		return true
+	end
+
+	setStatus("Auto Chest: " .. chest.Name)
+	tweenTo(part.CFrame + Vector3.new(0, 2, 0), function()
+		return not Config.AutoChest or not chest.Parent or not part.Parent
+	end)
+	task.wait(0.25)
+	return true
 end
 
 function ESPModule.handleFruit(inst)
@@ -1125,7 +1218,7 @@ function ESPModule.refreshPeriodic()
 
 	if Config.ChestESP then
 		for _, obj in ipairs(Workspace:GetChildren()) do
-			if string.find(string.lower(obj.Name), "chest") then
+			if isChestInstance(obj) then
 				local part = getPartFromInstance(obj)
 				if part then
 					createBillboard(part, obj.Name, Color3.fromRGB(255, 175, 75))
@@ -1144,8 +1237,8 @@ function ESPModule.init()
 	end)
 end
 
--- Module 8: Multi-Tab Hub GUI
-local function createRedzStyleHub(config)
+-- Module 8: Jazz hub Multi-Tab GUI
+local function createJazzHub(config)
 	local parentGui = (gethui and gethui()) or game:GetService("CoreGui")
 	local ok = pcall(function()
 		local _ = parentGui.Name
@@ -1154,13 +1247,13 @@ local function createRedzStyleHub(config)
 		parentGui = player:WaitForChild("PlayerGui")
 	end
 
-	local existing = parentGui:FindFirstChild("RedzStyleControlHub")
+	local existing = parentGui:FindFirstChild("JazzHubControlHub")
 	if existing then
 		existing:Destroy()
 	end
 
 	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "RedzStyleControlHub"
+	screenGui.Name = "JazzHubControlHub"
 	screenGui.ResetOnSpawn = false
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = parentGui
@@ -1168,10 +1261,10 @@ local function createRedzStyleHub(config)
 	-- Floating Open / Close Tab Pill
 	local openCloseTab = Instance.new("TextButton")
 	openCloseTab.Name = "OpenCloseTab"
-	openCloseTab.Size = UDim2.new(0, 126, 0, 32)
+	openCloseTab.Size = UDim2.new(0, 134, 0, 32)
 	openCloseTab.Position = UDim2.new(0, 20, 0, 20)
 	openCloseTab.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-	openCloseTab.Text = "Close Hub [RShift]"
+	openCloseTab.Text = "Jazz hub [RShift]"
 	openCloseTab.TextColor3 = Color3.fromRGB(245, 245, 250)
 	openCloseTab.Font = Enum.Font.GothamBold
 	openCloseTab.TextSize = 11
@@ -1179,7 +1272,7 @@ local function createRedzStyleHub(config)
 	Instance.new("UICorner", openCloseTab).CornerRadius = UDim.new(0, 8)
 
 	local pillStroke = Instance.new("UIStroke")
-	pillStroke.Color = Color3.fromRGB(210, 48, 58)
+	pillStroke.Color = Color3.fromRGB(165, 85, 245)
 	pillStroke.Thickness = 1.2
 	pillStroke.Parent = openCloseTab
 
@@ -1210,7 +1303,7 @@ local function createRedzStyleHub(config)
 	local accentBar = Instance.new("Frame")
 	accentBar.Size = UDim2.new(0, 4, 0, 22)
 	accentBar.Position = UDim2.new(0, 12, 0.5, -11)
-	accentBar.BackgroundColor3 = Color3.fromRGB(220, 48, 58)
+	accentBar.BackgroundColor3 = Color3.fromRGB(165, 85, 245)
 	accentBar.BorderSizePixel = 0
 	accentBar.Parent = header
 	Instance.new("UICorner", accentBar).CornerRadius = UDim.new(0, 3)
@@ -1219,7 +1312,7 @@ local function createRedzStyleHub(config)
 	title.Size = UDim2.new(0, 180, 1, 0)
 	title.Position = UDim2.new(0, 22, 0, 0)
 	title.BackgroundTransparency = 1
-	title.Text = "REDZ-STYLE HUB"
+	title.Text = "JAZZ HUB"
 	title.TextColor3 = Color3.fromRGB(245, 246, 252)
 	title.Font = Enum.Font.GothamBlack
 	title.TextSize = 14
@@ -1230,7 +1323,7 @@ local function createRedzStyleHub(config)
 	statusBanner.Size = UDim2.new(1, -265, 0, 24)
 	statusBanner.Position = UDim2.new(0, 185, 0.5, -12)
 	statusBanner.BackgroundColor3 = Color3.fromRGB(28, 30, 39)
-	statusBanner.TextColor3 = Color3.fromRGB(185, 205, 245)
+	statusBanner.TextColor3 = Color3.fromRGB(195, 185, 245)
 	statusBanner.Font = Enum.Font.GothamMedium
 	statusBanner.TextSize = 11
 	statusBanner.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1252,7 +1345,7 @@ local function createRedzStyleHub(config)
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Size = UDim2.new(0, 26, 0, 26)
 	closeBtn.Position = UDim2.new(1, -34, 0.5, -13)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(205, 48, 58)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(165, 85, 245)
 	closeBtn.Text = "X"
 	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	closeBtn.Font = Enum.Font.GothamBold
@@ -1336,7 +1429,7 @@ local function createRedzStyleHub(config)
 			end
 			for name, btn in pairs(tabButtons) do
 				local active = (name == tabName)
-				btn.BackgroundColor3 = active and Color3.fromRGB(205, 48, 58) or Color3.fromRGB(28, 30, 39)
+				btn.BackgroundColor3 = active and Color3.fromRGB(145, 72, 225) or Color3.fromRGB(28, 30, 39)
 				btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(190, 195, 210)
 			end
 		end)
@@ -1351,7 +1444,7 @@ local function createRedzStyleHub(config)
 		lbl.Size = UDim2.new(1, -4, 0, 20)
 		lbl.BackgroundTransparency = 1
 		lbl.Text = "  " .. string.upper(text)
-		lbl.TextColor3 = Color3.fromRGB(220, 75, 85)
+		lbl.TextColor3 = Color3.fromRGB(185, 118, 255)
 		lbl.Font = Enum.Font.GothamBold
 		lbl.TextSize = 11
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -1551,7 +1644,7 @@ local function createRedzStyleHub(config)
 				itemBtn.LayoutOrder = i
 				itemBtn.Size = UDim2.new(1, -6, 0, 26)
 				itemBtn.BackgroundColor3 = (config[configKey] == choiceName)
-					and Color3.fromRGB(205, 48, 58)
+					and Color3.fromRGB(145, 72, 225)
 					or Color3.fromRGB(28, 30, 39)
 				itemBtn.TextColor3 = Color3.fromRGB(240, 242, 248)
 				itemBtn.Font = Enum.Font.GothamMedium
@@ -1592,13 +1685,14 @@ local function createRedzStyleHub(config)
 	-- Tab 1: Auto Farm
 	addSection(farmPage, "Leveling & Combat", 1)
 	addToggle(farmPage, "Auto Quest Level Farm", "Farming", 2)
-	addTextBoxRow(farmPage, "Weapon Name", "Blank = Auto Tool", "PreferredWeapon", 3)
-	addToggle(farmPage, "Bring Nearby Mobs", "BringMobs", 4)
-	addToggle(farmPage, "Auto Aura (Buso) & Ken", "AutoHaki", 5)
-	addCycleOption(farmPage, "Hover Distance", "HoverHeight", { 6, 8, 12, 16 }, 6)
-	addSection(farmPage, "Stats Allocation", 7)
-	addToggle(farmPage, "Auto Spend Stat Points", "AutoStats", 8)
-	addCycleOption(farmPage, "Stat Priority", "StatPriority", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 9)
+	addToggle(farmPage, "Auto Travel to Level Sea", "AutoSeaSwitch", 3)
+	addTextBoxRow(farmPage, "Weapon Name", "Blank = Auto Tool", "PreferredWeapon", 4)
+	addToggle(farmPage, "Bring Nearby Mobs", "BringMobs", 5)
+	addToggle(farmPage, "Auto Aura (Buso) & Ken", "AutoHaki", 6)
+	addCycleOption(farmPage, "Hover Distance", "HoverHeight", { 6, 8, 12, 16 }, 7)
+	addSection(farmPage, "Stats Allocation", 8)
+	addToggle(farmPage, "Auto Spend Stat Points", "AutoStats", 9)
+	addCycleOption(farmPage, "Stat Priority", "StatPriority", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 10)
 
 	-- Tab 2: Auto CDK / TTK
 	addSection(itemsPage, "Cursed Dual Katana (CDK)", 1)
@@ -1678,18 +1772,19 @@ local function createRedzStyleHub(config)
 	addToggle(seaPage, "Auto Sea Beasts & Ships", "AutoSeaEvents", 4)
 
 	-- Tab 8: Fruits & ESP
-	addSection(espPage, "Visual ESP & Sniper", 1)
-	addToggle(espPage, "Devil Fruit ESP", "FruitESP", 2, function(on)
+	addSection(espPage, "Chests, Fruits & ESP", 1)
+	addToggle(espPage, "Auto Chest Farm", "AutoChest", 2)
+	addToggle(espPage, "Devil Fruit ESP", "FruitESP", 3, function(on)
 		if not on then ESPModule.clearAll() end
 	end)
-	addToggle(espPage, "Auto Tween Collect Fruits", "AutoCollectFruit", 3)
-	addToggle(espPage, "Player ESP", "PlayerESP", 4, function(on)
+	addToggle(espPage, "Auto Tween Collect Fruits", "AutoCollectFruit", 4)
+	addToggle(espPage, "Player ESP", "PlayerESP", 5, function(on)
 		if not on then ESPModule.clearAll() end
 	end)
-	addToggle(espPage, "Chest ESP", "ChestESP", 5, function(on)
+	addToggle(espPage, "Chest ESP", "ChestESP", 6, function(on)
 		if not on then ESPModule.clearAll() end
 	end)
-	addButton(espPage, "Clear All ESP Tags", 6, function()
+	addButton(espPage, "Clear All ESP Tags", 7, function()
 		ESPModule.clearAll()
 	end)
 
@@ -1720,7 +1815,7 @@ local function createRedzStyleHub(config)
 
 	-- Select first tab by default
 	pages["Auto Farm"].Visible = true
-	tabButtons["Auto Farm"].BackgroundColor3 = Color3.fromRGB(205, 48, 58)
+	tabButtons["Auto Farm"].BackgroundColor3 = Color3.fromRGB(145, 72, 225)
 	tabButtons["Auto Farm"].TextColor3 = Color3.fromRGB(255, 255, 255)
 
 	-- Open / Close Tab + RightShift Shortcut
@@ -1729,7 +1824,7 @@ local function createRedzStyleHub(config)
 		if not screenGui.Parent then return end
 		hubVisible = visible
 		mainFrame.Visible = visible
-		openCloseTab.Text = visible and "Close Hub [RShift]" or "Open Hub [RShift]"
+		openCloseTab.Text = visible and "Jazz hub [RShift]" or "Open Jazz [RShift]"
 	end
 
 	openCloseTab.MouseButton1Click:Connect(function()
@@ -1764,6 +1859,7 @@ local function createRedzStyleHub(config)
 		config.AutoTrial = false
 		config.AutoRaid = false
 		config.AutoFruitMastery = false
+		config.AutoChest = false
 		config.AutoSeaEvents = false
 		config.AutoBoss = false
 		cancelActiveTween()
@@ -1822,7 +1918,7 @@ end
 
 -- Initialize Everything
 ESPModule.init()
-createRedzStyleHub(Config)
+createJazzHub(Config)
 
 player.CharacterAdded:Connect(function()
 	cancelActiveTween()
@@ -1886,6 +1982,12 @@ task.spawn(function()
 			continue
 		end
 
+		if Config.AutoChest then
+			ESPModule.stepAutoChest()
+			task.wait(0.1)
+			continue
+		end
+
 		if Config.AutoSeaEvents and EventModule.stepSeaEvents() then
 			task.wait(0.15)
 			continue
@@ -1921,6 +2023,14 @@ task.spawn(function()
 		if not myRoot then
 			setStatus("Waiting for character")
 			task.wait(0.5)
+			continue
+		end
+
+		local targetSea = getRecommendedSea(getLevel())
+		local currentSea = getCurrentSea()
+		if Config.AutoSeaSwitch and currentSea > 0 and currentSea < targetSea then
+			tryTravelToSea(targetSea)
+			task.wait(1)
 			continue
 		end
 
