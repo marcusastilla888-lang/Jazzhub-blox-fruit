@@ -10,6 +10,15 @@ local StarterGui = game:GetService("StarterGui")
 
 local player = Players.LocalPlayer
 
+-- Key & Hub Configuration
+local KeyConfig = {
+	KeyLink = "https://lootdest.org/s?jr9kjF4t",
+	ValidKeys = { "Jazzhubkeynumber1" },
+	AutoCopyKey = true,
+}
+
+local isUnlocked = false
+
 -- Central Configuration
 local Config = {
 	-- Tab 1: Auto Farm
@@ -235,6 +244,27 @@ local function notify(title, text)
 			Duration = 4,
 		})
 	end)
+end
+
+local function copyToClipboard(text)
+	if typeof(setclipboard) == "function" and text then
+		pcall(function()
+			setclipboard(tostring(text))
+		end)
+		return true
+	end
+	return false
+end
+
+local function isValidKey(key)
+	if not key or type(key) ~= "string" then return false end
+	local cleanKey = string.lower(string.gsub(key, "%s+", ""))
+	for _, k in ipairs(KeyConfig.ValidKeys) do
+		if cleanKey == string.lower(k) then
+			return true
+		end
+	end
+	return false
 end
 
 local function setStatus(msg)
@@ -638,7 +668,7 @@ function PlayerUtilityModule.getRaceName()
 end
 
 function PlayerUtilityModule.step()
-	if not RuntimeState.Running then return end
+	if not RuntimeState.Running or not isUnlocked then return end
 	local char, root = getCharacterParts()
 	if not char or not root then return end
 
@@ -707,7 +737,7 @@ function MirageMoonModule.getHighestPoint(model)
 end
 
 function MirageMoonModule.step()
-	if not Config.WatchMirageAndMoon or not RuntimeState.Running then return end
+	if not Config.WatchMirageAndMoon or not RuntimeState.Running or not isUnlocked then return end
 
 	local fullMoon = MirageMoonModule.isFullMoon()
 	if fullMoon and not RuntimeState.LastMoonActive then
@@ -1186,7 +1216,7 @@ function ESPModule.stepAutoChest()
 end
 
 function ESPModule.handleFruit(inst)
-	if not RuntimeState.Running or not isFruitInstance(inst) then return end
+	if not RuntimeState.Running or not isUnlocked or not isFruitInstance(inst) then return end
 	notify("Fruit Spawned", inst.Name .. " detected in Workspace.")
 
 	local part = getPartFromInstance(inst)
@@ -1203,7 +1233,7 @@ function ESPModule.handleFruit(inst)
 end
 
 function ESPModule.refreshPeriodic()
-	if not RuntimeState.Running then return end
+	if not RuntimeState.Running or not isUnlocked then return end
 
 	if Config.PlayerESP then
 		for _, plr in ipairs(Players:GetPlayers()) do
@@ -1237,8 +1267,11 @@ function ESPModule.init()
 	end)
 end
 
--- Module 8: Jazz hub Multi-Tab GUI
-local function createJazzHub(config)
+-- Module 8: Execution Splash Animation, Key System & Jazz hub GUI
+local loadKeyUI
+local createJazzHub
+
+local function getGuiParent()
 	local parentGui = (gethui and gethui()) or game:GetService("CoreGui")
 	local ok = pcall(function()
 		local _ = parentGui.Name
@@ -1246,11 +1279,342 @@ local function createJazzHub(config)
 	if not ok then
 		parentGui = player:WaitForChild("PlayerGui")
 	end
+	return parentGui
+end
 
+local function destroyExistingGui(parentGui)
 	local existing = parentGui:FindFirstChild("JazzHubControlHub")
 	if existing then
 		existing:Destroy()
 	end
+end
+
+local function playExecutionAnimation(onComplete)
+	local parentGui = getGuiParent()
+	destroyExistingGui(parentGui)
+
+	local splashGui = Instance.new("ScreenGui")
+	splashGui.Name = "JazzHubControlHub"
+	splashGui.ResetOnSpawn = false
+	splashGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	splashGui.Parent = parentGui
+
+	local card = Instance.new("Frame")
+	card.Name = "SplashCard"
+	card.Size = UDim2.new(0, 320, 0, 140)
+	card.Position = UDim2.new(0.5, -160, 0.5, -70)
+	card.BackgroundColor3 = Color3.fromRGB(16, 17, 22)
+	card.BackgroundTransparency = 1
+	card.BorderSizePixel = 0
+	card.Parent = splashGui
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
+
+	local scale = Instance.new("UIScale")
+	scale.Scale = 0.85
+	scale.Parent = card
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(165, 85, 245)
+	stroke.Thickness = 1.5
+	stroke.Transparency = 1
+	stroke.Parent = card
+
+	local brandLabel = Instance.new("TextLabel")
+	brandLabel.Size = UDim2.new(1, -24, 0, 36)
+	brandLabel.Position = UDim2.new(0, 12, 0, 24)
+	brandLabel.BackgroundTransparency = 1
+	brandLabel.Text = "JAZZ HUB"
+	brandLabel.TextColor3 = Color3.fromRGB(245, 246, 252)
+	brandLabel.TextTransparency = 1
+	brandLabel.Font = Enum.Font.GothamBlack
+	brandLabel.TextSize = 24
+	brandLabel.Parent = card
+
+	local subLabel = Instance.new("TextLabel")
+	subLabel.Size = UDim2.new(1, -24, 0, 20)
+	subLabel.Position = UDim2.new(0, 12, 0, 62)
+	subLabel.BackgroundTransparency = 1
+	subLabel.Text = "Initializing modules..."
+	subLabel.TextColor3 = Color3.fromRGB(190, 175, 245)
+	subLabel.TextTransparency = 1
+	subLabel.Font = Enum.Font.GothamMedium
+	subLabel.TextSize = 12
+	subLabel.Parent = card
+
+	local barBg = Instance.new("Frame")
+	barBg.Size = UDim2.new(1, -48, 0, 6)
+	barBg.Position = UDim2.new(0, 24, 0, 98)
+	barBg.BackgroundColor3 = Color3.fromRGB(32, 34, 44)
+	barBg.BackgroundTransparency = 1
+	barBg.BorderSizePixel = 0
+	barBg.Parent = card
+	Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
+
+	local barFill = Instance.new("Frame")
+	barFill.Size = UDim2.new(0, 0, 1, 0)
+	barFill.BackgroundColor3 = Color3.fromRGB(165, 85, 245)
+	barFill.BorderSizePixel = 0
+	barFill.Parent = barBg
+	Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+
+	task.spawn(function()
+		TweenService:Create(card, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 0,
+		}):Play()
+		TweenService:Create(scale, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1,
+		}):Play()
+		TweenService:Create(stroke, TweenInfo.new(0.28, Enum.EasingStyle.Quad), {
+			Transparency = 0,
+		}):Play()
+		TweenService:Create(brandLabel, TweenInfo.new(0.28, Enum.EasingStyle.Quad), {
+			TextTransparency = 0,
+		}):Play()
+		TweenService:Create(subLabel, TweenInfo.new(0.28, Enum.EasingStyle.Quad), {
+			TextTransparency = 0,
+		}):Play()
+		TweenService:Create(barBg, TweenInfo.new(0.28, Enum.EasingStyle.Quad), {
+			BackgroundTransparency = 0,
+		}):Play()
+
+		task.wait(0.15)
+		local fillTween = TweenService:Create(barFill, TweenInfo.new(0.75, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+			Size = UDim2.new(1, 0, 1, 0),
+		})
+		fillTween:Play()
+		fillTween.Completed:Wait()
+
+		subLabel.Text = "Ready!"
+		task.wait(0.2)
+
+		TweenService:Create(card, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			BackgroundTransparency = 1,
+		}):Play()
+		TweenService:Create(scale, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Scale = 0.9,
+		}):Play()
+		TweenService:Create(stroke, TweenInfo.new(0.24, Enum.EasingStyle.Quad), {
+			Transparency = 1,
+		}):Play()
+		TweenService:Create(brandLabel, TweenInfo.new(0.24, Enum.EasingStyle.Quad), {
+			TextTransparency = 1,
+		}):Play()
+		TweenService:Create(subLabel, TweenInfo.new(0.24, Enum.EasingStyle.Quad), {
+			TextTransparency = 1,
+		}):Play()
+		TweenService:Create(barBg, TweenInfo.new(0.24, Enum.EasingStyle.Quad), {
+			BackgroundTransparency = 1,
+		}):Play()
+		TweenService:Create(barFill, TweenInfo.new(0.24, Enum.EasingStyle.Quad), {
+			BackgroundTransparency = 1,
+		}):Play()
+
+		task.wait(0.25)
+		if splashGui and splashGui.Parent then
+			splashGui:Destroy()
+		end
+		if onComplete then
+			onComplete()
+		end
+	end)
+end
+
+local function lockHub()
+	isUnlocked = false
+	Config.Farming = false
+	Config.AutoCDK = false
+	Config.AutoTTK = false
+	Config.AutoBounty = false
+	Config.AutoUnlockRaceV4 = false
+	Config.AutoTrial = false
+	Config.AutoRaid = false
+	Config.AutoFruitMastery = false
+	Config.AutoChest = false
+	Config.AutoSeaEvents = false
+	Config.AutoBoss = false
+	cancelActiveTween()
+	ESPModule.clearAll()
+	setStatus("Locked")
+	loadKeyUI()
+end
+
+loadKeyUI = function()
+	local parentGui = getGuiParent()
+	destroyExistingGui(parentGui)
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "JazzHubControlHub"
+	screenGui.ResetOnSpawn = false
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.Parent = parentGui
+
+	local keyFrame = Instance.new("Frame")
+	keyFrame.Name = "KeyFrame"
+	keyFrame.Size = UDim2.new(0, 370, 0, 240)
+	keyFrame.Position = UDim2.new(0.5, -185, 0.5, -120)
+	keyFrame.BackgroundColor3 = Color3.fromRGB(16, 17, 22)
+	keyFrame.BorderSizePixel = 0
+	keyFrame.Parent = screenGui
+	Instance.new("UICorner", keyFrame).CornerRadius = UDim.new(0, 10)
+
+	local keyStroke = Instance.new("UIStroke")
+	keyStroke.Color = Color3.fromRGB(165, 85, 245)
+	keyStroke.Thickness = 1.2
+	keyStroke.Parent = keyFrame
+
+	local header = Instance.new("Frame")
+	header.Size = UDim2.new(1, 0, 0, 40)
+	header.BackgroundColor3 = Color3.fromRGB(22, 23, 30)
+	header.BorderSizePixel = 0
+	header.Parent = keyFrame
+	Instance.new("UICorner", header).CornerRadius = UDim.new(0, 10)
+
+	local accentBar = Instance.new("Frame")
+	accentBar.Size = UDim2.new(0, 4, 0, 22)
+	accentBar.Position = UDim2.new(0, 12, 0.5, -11)
+	accentBar.BackgroundColor3 = Color3.fromRGB(165, 85, 245)
+	accentBar.BorderSizePixel = 0
+	accentBar.Parent = header
+	Instance.new("UICorner", accentBar).CornerRadius = UDim.new(0, 3)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -60, 1, 0)
+	title.Position = UDim2.new(0, 22, 0, 0)
+	title.BackgroundTransparency = 1
+	title.Text = "JAZZ HUB  |  KEY SYSTEM"
+	title.TextColor3 = Color3.fromRGB(245, 246, 252)
+	title.Font = Enum.Font.GothamBlack
+	title.TextSize = 13
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = header
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.new(0, 26, 0, 26)
+	closeBtn.Position = UDim2.new(1, -34, 0.5, -13)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(165, 85, 245)
+	closeBtn.Text = "X"
+	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 12
+	closeBtn.Parent = header
+	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+	closeBtn.MouseButton1Click:Connect(function()
+		RuntimeState.Running = false
+		screenGui:Destroy()
+	end)
+
+	local copyBtn = Instance.new("TextButton")
+	copyBtn.Size = UDim2.new(1, -32, 0, 36)
+	copyBtn.Position = UDim2.new(0, 16, 0, 54)
+	copyBtn.BackgroundColor3 = Color3.fromRGB(30, 33, 44)
+	copyBtn.Text = "Step 1: Copy Key Link"
+	copyBtn.TextColor3 = Color3.fromRGB(235, 238, 248)
+	copyBtn.Font = Enum.Font.GothamBold
+	copyBtn.TextSize = 12
+	copyBtn.Parent = keyFrame
+	Instance.new("UICorner", copyBtn).CornerRadius = UDim.new(0, 6)
+
+	copyBtn.MouseButton1Click:Connect(function()
+		local copied = copyToClipboard(KeyConfig.KeyLink)
+		if copied then
+			notify("Jazz hub Key", "Key link copied to clipboard.")
+		else
+			notify("Jazz hub Key Link", KeyConfig.KeyLink)
+		end
+	end)
+
+	local keyBox = Instance.new("TextBox")
+	keyBox.Size = UDim2.new(1, -32, 0, 36)
+	keyBox.Position = UDim2.new(0, 16, 0, 100)
+	keyBox.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+	keyBox.PlaceholderText = "Step 2: Paste your key here..."
+	keyBox.PlaceholderColor3 = Color3.fromRGB(130, 136, 154)
+	keyBox.Text = ""
+	keyBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+	keyBox.Font = Enum.Font.GothamMedium
+	keyBox.TextSize = 12
+	keyBox.ClearTextOnFocus = false
+	keyBox.Parent = keyFrame
+	Instance.new("UICorner", keyBox).CornerRadius = UDim.new(0, 6)
+
+	local boxStroke = Instance.new("UIStroke")
+	boxStroke.Color = Color3.fromRGB(55, 59, 74)
+	boxStroke.Thickness = 1
+	boxStroke.Parent = keyBox
+
+	local unlockBtn = Instance.new("TextButton")
+	unlockBtn.Size = UDim2.new(1, -32, 0, 38)
+	unlockBtn.Position = UDim2.new(0, 16, 0, 148)
+	unlockBtn.BackgroundColor3 = Color3.fromRGB(145, 72, 225)
+	unlockBtn.Text = "Step 3: Unlock Jazz hub"
+	unlockBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	unlockBtn.Font = Enum.Font.GothamBold
+	unlockBtn.TextSize = 12
+	unlockBtn.Parent = keyFrame
+	Instance.new("UICorner", unlockBtn).CornerRadius = UDim.new(0, 6)
+
+	local infoLabel = Instance.new("TextLabel")
+	infoLabel.Size = UDim2.new(1, -32, 0, 22)
+	infoLabel.Position = UDim2.new(0, 16, 0, 198)
+	infoLabel.BackgroundTransparency = 1
+	infoLabel.Text = "Get key from link, then paste to unlock."
+	infoLabel.TextColor3 = Color3.fromRGB(185, 175, 230)
+	infoLabel.Font = Enum.Font.GothamMedium
+	infoLabel.TextSize = 11
+	infoLabel.Parent = keyFrame
+
+	unlockBtn.MouseButton1Click:Connect(function()
+		local entered = keyBox.Text
+		if isValidKey(entered) then
+			isUnlocked = true
+			if KeyConfig.AutoCopyKey then
+				copyToClipboard(entered)
+			end
+			screenGui:Destroy()
+			createJazzHub(Config)
+			notify("Jazz hub", "Key accepted! Welcome to Jazz hub.")
+		else
+			infoLabel.Text = "Invalid key. Check your key and try again."
+			notify("Jazz hub Key", "Invalid key entered.")
+		end
+	end)
+
+	-- Dragging for Key Window
+	local dragging = false
+	local dragStart, startPos
+	header.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = keyFrame.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			keyFrame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+createJazzHub = function(config)
+	if not isUnlocked then
+		loadKeyUI()
+		return
+	end
+
+	local parentGui = getGuiParent()
+	destroyExistingGui(parentGui)
 
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "JazzHubControlHub"
@@ -1812,6 +2176,14 @@ local function createJazzHub(config)
 		cancelActiveTween()
 		setStatus("Tween stopped")
 	end)
+	addSection(settingsPage, "Key System", 5)
+	addButton(settingsPage, "Copy Key Link", 6, function()
+		copyToClipboard(KeyConfig.KeyLink)
+		notify("Jazz hub Key", "Key link copied to clipboard.")
+	end)
+	addButton(settingsPage, "Lock Hub (Require Key)", 7, function()
+		lockHub()
+	end)
 
 	-- Select first tab by default
 	pages["Auto Farm"].Visible = true
@@ -1918,7 +2290,11 @@ end
 
 -- Initialize Everything
 ESPModule.init()
-createJazzHub(Config)
+playExecutionAnimation(function()
+	if RuntimeState.Running then
+		loadKeyUI()
+	end
+end)
 
 player.CharacterAdded:Connect(function()
 	cancelActiveTween()
@@ -1940,6 +2316,11 @@ end)
 -- Primary Action Priority Loop
 task.spawn(function()
 	while RuntimeState.Running do
+		if not isUnlocked then
+			task.wait(0.3)
+			continue
+		end
+
 		if Config.AutoTrial then
 			EventModule.stepTrial()
 			task.wait(0.15)
