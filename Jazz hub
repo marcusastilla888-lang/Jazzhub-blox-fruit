@@ -1,281 +1,1968 @@
--- ================================================================= --
---                          🎷 JAZZ HUB 🎷                           --
---             Blox Fruits Redz-UI (Purple) - FREE VERSION           --
--- ================================================================= --
-
-if not game:IsLoaded() then game.Loaded:Wait() end
-
-----------------------------------------------------------------------
--- SERVICES & CONSTANTS
-----------------------------------------------------------------------
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local VirtualUser = game:GetService("VirtualUser")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+local StarterGui = game:GetService("StarterGui")
 
-local LocalPlayer = Players.LocalPlayer
-local CommF = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
+local player = Players.LocalPlayer
 
-----------------------------------------------------------------------
--- LOAD REDZ UI LIBRARY (PURPLE THEME)
-----------------------------------------------------------------------
-local redzlib = loadstring(game:HttpGet("https://raw.githubusercontent.com/redz-hub/Redz-Lib-V2/main/NewUi.lua"))()
+-- Central Configuration
+local Config = {
+	-- Tab 1: Auto Farm
+	Farming = false,
+	AutoHaki = true,
+	BringMobs = false,
+	AutoStats = false,
+	StatPriority = "Melee", -- Melee | Defense | Sword | Gun | Demon Fruit
+	PreferredWeapon = "",
+	HoverHeight = 8,
 
-local Window = redzlib:MakeWindow({
-    Title = "Jazz Hub | Blox Fruits (Free)",
-    SubTitle = "by Jazz Developer",
-    SaveFolder = "JazzHubConfig"
-})
+	-- Tab 2: Auto CDK / TTK
+	AutoCDK = false,
+	CDKStage = "Auto Detect", -- Auto Detect | Yama Trials | Tushita Trials | Cursed Skeleton
+	AutoTTK = false,
+	TTKMode = "Mastery Grind", -- Mastery Grind | Check Sword Dealer
 
-redzlib:SetTheme("Purple")
+	-- Tab 3: Auto Bounty
+	AutoBounty = false,
+	TargetPlayer = "Nearest Player",
+	BountySafeHealthPct = 35,
+	UseEntranceRemotes = true,
 
-----------------------------------------------------------------------
--- GLOBAL CONFIGURATION
-----------------------------------------------------------------------
-_G.JazzHub = {
-    AutoFarm = false,
-    FastAttack = false,
-    AutoStats = false,
-    StatFocus = "Melee",
-    AutoRollFruit = false,
-    AutoStoreFruit = false,
-    FarmDistanceAbove = 8
+	-- Tab 4: Auto Race (V2 / V3 / V4 Unlock & Trials)
+	AutoUnlockRaceV4 = false,
+	RaceUnlockStep = "1. Sealed King & Great Tree",
+	AutoAwakenV4 = true,
+	WatchMirageAndMoon = true,
+	AutoMirageMove = false,
+	AutoTrial = false,
+	TrialDoorCFrame = CFrame.new(28286, 14897, 103),
+
+	-- Tab 5: Auto Raid
+	AutoRaid = false,
+	AutoBuyChip = true,
+	SelectedRaid = "Buddha",
+
+	-- Tab 6: Fruit Mastery
+	AutoFruitMastery = false,
+	FruitToolName = "",
+	TargetFruitMastery = 350,
+	FruitSkillPattern = "Z-X-C-V", -- Z-X-C-V | Z-X-C | Z-X-C-V-F | Basic M1 Only
+
+	-- Tab 7: Sea & Bosses
+	AutoBoss = false,
+	SelectedBoss = "Any Boss",
+	AutoSeaEvents = false,
+
+	-- Tab 8: Fruits & ESP
+	FruitESP = true,
+	AutoCollectFruit = false,
+	PlayerESP = false,
+	ChestESP = false,
+
+	-- Tab 9: Teleport & Shop
+	EntranceThresholdStuds = 3000,
+
+	-- Tab 10: Settings
+	TweenSpeed = 250,
+	V4Key = Enum.KeyCode.Y,
+	KenKey = Enum.KeyCode.E,
+	HubToggleKey = Enum.KeyCode.RightShift,
 }
 
-----------------------------------------------------------------------
--- UI TABS
-----------------------------------------------------------------------
-local FarmTab = Window:MakeTab({"Auto Farm", "swords"})
-local StatsTab = Window:MakeTab({"Auto Stats", "signal"})
-local FruitTab = Window:MakeTab({"Fruit Gacha", "cherry"})
-local TeleportTab = Window:MakeTab({"Teleports", "map-pin"})
+local RuntimeState = {
+	Running = true,
+	ActiveQuestName = nil,
+	ActiveTween = nil,
+	StatusText = "Idle",
+	LastMoonActive = false,
+	LastMirageName = nil,
+	LastChipBoughtAt = 0,
+	ESPInstances = {},
+}
 
-----------------------------------------------------------------------
--- TAB 1: AUTO FARM
-----------------------------------------------------------------------
-FarmTab:AddSection({"Level & Mob Farming"})
-
-FarmTab:AddToggle({
-    Name = "Auto Farm Mobs",
-    Default = false,
-    Callback = function(Value)
-        _G.JazzHub.AutoFarm = Value
-    end
-})
-
-FarmTab:AddToggle({
-    Name = "Enable Fast Attack",
-    Default = false,
-    Callback = function(Value)
-        _G.JazzHub.FastAttack = Value
-    end
-})
-
-FarmTab:AddSlider({
-    Name = "Farm Distance Height",
-    Min = 4,
-    Max = 15,
-    Increase = 1,
-    Default = 8,
-    Callback = function(Value)
-        _G.JazzHub.FarmDistanceAbove = Value
-    end
-})
-
-----------------------------------------------------------------------
--- TAB 2: AUTO STATS
-----------------------------------------------------------------------
-StatsTab:AddSection({"Stat Allocation"})
-
-StatsTab:AddDropdown({
-    Name = "Select Stat Focus",
-    Options = {"Melee", "Defense", "Sword", "Gun", "Demon Fruit"},
-    Default = "Melee",
-    Callback = function(Option)
-        _G.JazzHub.StatFocus = Option
-    end
-})
-
-StatsTab:AddToggle({
-    Name = "Auto Add Stat Points",
-    Default = false,
-    Callback = function(Value)
-        _G.JazzHub.AutoStats = Value
-    end
-})
-
-----------------------------------------------------------------------
--- TAB 3: FRUIT GACHA
-----------------------------------------------------------------------
-FruitTab:AddSection({"Gacha & Inventory"})
-
-FruitTab:AddToggle({
-    Name = "Auto Buy Random Fruit (Gacha)",
-    Default = false,
-    Callback = function(Value)
-        _G.JazzHub.AutoRollFruit = Value
-    end
-})
-
-FruitTab:AddToggle({
-    Name = "Auto Store Fruits to Inventory",
-    Default = false,
-    Callback = function(Value)
-        _G.JazzHub.AutoStoreFruit = Value
-    end
-})
-
-FruitTab:AddButton({
-    Name = "Manual Store Fruits Now",
-    Callback = function()
-        pcall(function()
-            for _, item in pairs(LocalPlayer.Backpack:GetChildren()) do
-                if item:IsA("Tool") and string.find(item.Name, "Fruit") then
-                    CommF:InvokeServer("StoreFruit", item.Name, item)
-                end
-            end
-        end)
-    end
-})
-
-----------------------------------------------------------------------
--- TAB 4: TELEPORTS
-----------------------------------------------------------------------
-TeleportTab:AddSection({"Popular Locations"})
-
-TeleportTab:AddButton({
-    Name = "Teleport to Cafe (Second Sea)",
-    Callback = function()
-        pcall(function()
-            LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-380, 73, 298)
-        end)
-    end
-})
-
-TeleportTab:AddButton({
-    Name = "Teleport to Mansion (Third Sea)",
-    Callback = function()
-        pcall(function()
-            LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(-12463, 374, -7552)
-        end)
-    end
-})
-
-----------------------------------------------------------------------
--- BACKGROUND AUTOMATION LOOPS
-----------------------------------------------------------------------
-
--- 1. Anti-AFK Engine
-LocalPlayer.Idled:Connect(function()
-    VirtualUser:Button2Down(Vector2.new(0, 0), Workspace.CurrentCamera.CFrame)
-    task.wait(1)
-    VirtualUser:Button2Up(Vector2.new(0, 0), Workspace.CurrentCamera.CFrame)
+-- Anti-AFK
+player.Idled:Connect(function()
+	VirtualUser:CaptureController()
+	VirtualUser:ClickButton2(Vector2.new())
 end)
 
--- 2. Fast Attack Loop
-task.spawn(function()
-    while task.wait(0.05) do
-        if _G.JazzHub.FastAttack and _G.JazzHub.AutoFarm then
-            pcall(function()
-                local character = LocalPlayer.Character
-                if character then
-                    local tool = character:FindFirstChildOfClass("Tool")
-                    if tool then
-                        tool:Activate()
-                    end
-                end
-            end)
-        end
-    end
-end)
+-- Quest Progression Table (Highest -> Lowest)
+local Quests = {
+	-- THIRD SEA (Lv. 1500+)
+	{ MinLevel = 2550, MaxLevel = 3000, QuestName = "TikiQuest3", QuestIndex = 1, EnemyName = "Serpent Hunter", QuestPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2500, MaxLevel = 2549, QuestName = "TikiQuest2", QuestIndex = 2, EnemyName = "Sun-kissed Warrior", QuestPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2475, MaxLevel = 2499, QuestName = "TikiQuest2", QuestIndex = 1, EnemyName = "Isle Champion", QuestPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2450, MaxLevel = 2474, QuestName = "TikiQuest1", QuestIndex = 2, EnemyName = "Island Boy", QuestPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2425, MaxLevel = 2449, QuestName = "TikiQuest1", QuestIndex = 1, EnemyName = "Isle Outlaw", QuestPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2350, MaxLevel = 2424, QuestName = "CandyQuest1", QuestIndex = 2, EnemyName = "Candy Rebel", QuestPos = CFrame.new(-1150, 15, -14445) },
+	{ MinLevel = 2300, MaxLevel = 2349, QuestName = "CandyQuest1", QuestIndex = 1, EnemyName = "Candy Pirate", QuestPos = CFrame.new(-1150, 15, -14445) },
+	{ MinLevel = 2250, MaxLevel = 2299, QuestName = "CakeQuest2", QuestIndex = 2, EnemyName = "Baking Staff", QuestPos = CFrame.new(-1925, 38, -12840) },
+	{ MinLevel = 2200, MaxLevel = 2249, QuestName = "CakeQuest2", QuestIndex = 1, EnemyName = "Head Baker", QuestPos = CFrame.new(-1925, 38, -12840) },
+	{ MinLevel = 2125, MaxLevel = 2199, QuestName = "CakeQuest1", QuestIndex = 2, EnemyName = "Cake Guard", QuestPos = CFrame.new(-2020, 38, -12025) },
+	{ MinLevel = 2075, MaxLevel = 2124, QuestName = "CakeQuest1", QuestIndex = 1, EnemyName = "Cookie Crafter", QuestPos = CFrame.new(-2020, 38, -12025) },
+	{ MinLevel = 2025, MaxLevel = 2074, QuestName = "HauntedQuest2", QuestIndex = 2, EnemyName = "Posessed Mummy", QuestPos = CFrame.new(-9515, 142, 5535) },
+	{ MinLevel = 2000, MaxLevel = 2024, QuestName = "HauntedQuest2", QuestIndex = 1, EnemyName = "Living Zombie", QuestPos = CFrame.new(-9515, 142, 5535) },
+	{ MinLevel = 1975, MaxLevel = 1999, QuestName = "HauntedQuest1", QuestIndex = 2, EnemyName = "Demonic Soul", QuestPos = CFrame.new(-9480, 142, 5565) },
+	{ MinLevel = 1950, MaxLevel = 1974, QuestName = "HauntedQuest1", QuestIndex = 1, EnemyName = "Reborn Skeleton", QuestPos = CFrame.new(-9480, 142, 5565) },
+	{ MinLevel = 1900, MaxLevel = 1949, QuestName = "DeepForestIsland3", QuestIndex = 2, EnemyName = "Jungle Pirate", QuestPos = CFrame.new(-13235, 332, -7625) },
+	{ MinLevel = 1850, MaxLevel = 1899, QuestName = "DeepForestIsland3", QuestIndex = 1, EnemyName = "Mythological Pirate", QuestPos = CFrame.new(-13235, 332, -7625) },
+	{ MinLevel = 1800, MaxLevel = 1849, QuestName = "DeepForestIsland2", QuestIndex = 2, EnemyName = "Forest Pirate", QuestPos = CFrame.new(-12680, 390, -9900) },
+	{ MinLevel = 1775, MaxLevel = 1799, QuestName = "DeepForestIsland2", QuestIndex = 1, EnemyName = "Fishman Raider", QuestPos = CFrame.new(-12680, 390, -9900) },
+	{ MinLevel = 1725, MaxLevel = 1774, QuestName = "MarineTreeIsland", QuestIndex = 2, EnemyName = "Marine Rear Admiral", QuestPos = CFrame.new(2180, 29, -6735) },
+	{ MinLevel = 1700, MaxLevel = 1724, QuestName = "MarineTreeIsland", QuestIndex = 1, EnemyName = "Marine Commodore", QuestPos = CFrame.new(2180, 29, -6735) },
+	{ MinLevel = 1625, MaxLevel = 1699, QuestName = "VenomCrewQuest", QuestIndex = 2, EnemyName = "Hydra Enforcer", QuestPos = CFrame.new(5205, 1004, 748) },
+	{ MinLevel = 1575, MaxLevel = 1624, QuestName = "VenomCrewQuest", QuestIndex = 1, EnemyName = "Dragon Crew Warrior", QuestPos = CFrame.new(5205, 1004, 748) },
+	{ MinLevel = 1525, MaxLevel = 1574, QuestName = "PiratePortQuest", QuestIndex = 2, EnemyName = "Pistol Billionaire", QuestPos = CFrame.new(-290, 44, 5580) },
+	{ MinLevel = 1500, MaxLevel = 1524, QuestName = "PiratePortQuest", QuestIndex = 1, EnemyName = "Pirate Millionaire", QuestPos = CFrame.new(-290, 44, 5580) },
 
--- 3. Auto Stats Loop
-task.spawn(function()
-    while task.wait(0.5) do
-        if _G.JazzHub.AutoStats then
-            pcall(function()
-                CommF:InvokeServer("AddPoint", _G.JazzHub.StatFocus, 1)
-            end)
-        end
-    end
-end)
+	-- SECOND SEA (Lv. 700 - 1499)
+	{ MinLevel = 1450, MaxLevel = 1499, QuestName = "ForgottenQuest", QuestIndex = 2, EnemyName = "Water Fighter", QuestPos = CFrame.new(-3055, 237, -10145) },
+	{ MinLevel = 1425, MaxLevel = 1449, QuestName = "ForgottenQuest", QuestIndex = 1, EnemyName = "Sea Soldier", QuestPos = CFrame.new(-3055, 237, -10145) },
+	{ MinLevel = 1375, MaxLevel = 1424, QuestName = "FrostQuest", QuestIndex = 2, EnemyName = "Snow Lurker", QuestPos = CFrame.new(5670, 28, -6485) },
+	{ MinLevel = 1350, MaxLevel = 1374, QuestName = "FrostQuest", QuestIndex = 1, EnemyName = "Arctic Warrior", QuestPos = CFrame.new(5670, 28, -6485) },
+	{ MinLevel = 1300, MaxLevel = 1349, QuestName = "ShipQuest2", QuestIndex = 2, EnemyName = "Ship Officer", QuestPos = CFrame.new(970, 125, 33245) },
+	{ MinLevel = 1275, MaxLevel = 1299, QuestName = "ShipQuest2", QuestIndex = 1, EnemyName = "Ship Steward", QuestPos = CFrame.new(970, 125, 33245) },
+	{ MinLevel = 1250, MaxLevel = 1274, QuestName = "ShipQuest1", QuestIndex = 2, EnemyName = "Ship Engineer", QuestPos = CFrame.new(1038, 125, 32910) },
+	{ MinLevel = 1200, MaxLevel = 1249, QuestName = "ShipQuest1", QuestIndex = 1, EnemyName = "Ship Deckhand", QuestPos = CFrame.new(1038, 125, 32910) },
+	{ MinLevel = 1175, MaxLevel = 1199, QuestName = "IceSideQuest", QuestIndex = 2, EnemyName = "Lava Pirate", QuestPos = CFrame.new(-6060, 16, -4905) },
+	{ MinLevel = 1100, MaxLevel = 1174, QuestName = "IceSideQuest", QuestIndex = 1, EnemyName = "Lab Subordinate", QuestPos = CFrame.new(-6060, 16, -4905) },
+	{ MinLevel = 1050, MaxLevel = 1099, QuestName = "SnowMountainQuest", QuestIndex = 2, EnemyName = "Winter Warrior", QuestPos = CFrame.new(605, 401, -5370) },
+	{ MinLevel = 1000, MaxLevel = 1049, QuestName = "SnowMountainQuest", QuestIndex = 1, EnemyName = "Snow Trooper", QuestPos = CFrame.new(605, 401, -5370) },
+	{ MinLevel = 975, MaxLevel = 999, QuestName = "ZombieQuest", QuestIndex = 2, EnemyName = "Vampire", QuestPos = CFrame.new(-5495, 48, -795) },
+	{ MinLevel = 950, MaxLevel = 974, QuestName = "ZombieQuest", QuestIndex = 1, EnemyName = "Zombie", QuestPos = CFrame.new(-5495, 48, -795) },
+	{ MinLevel = 900, MaxLevel = 949, QuestName = "MarineQuest3", QuestIndex = 2, EnemyName = "Marine Captain", QuestPos = CFrame.new(-2440, 73, -3215) },
+	{ MinLevel = 875, MaxLevel = 899, QuestName = "MarineQuest3", QuestIndex = 1, EnemyName = "Marine Lieutenant", QuestPos = CFrame.new(-2440, 73, -3215) },
+	{ MinLevel = 800, MaxLevel = 874, QuestName = "Area2Quest", QuestIndex = 2, EnemyName = "Factory Staff", QuestPos = CFrame.new(632, 73, 918) },
+	{ MinLevel = 775, MaxLevel = 799, QuestName = "Area2Quest", QuestIndex = 1, EnemyName = "Swan Pirate", QuestPos = CFrame.new(632, 73, 918) },
+	{ MinLevel = 725, MaxLevel = 774, QuestName = "Area1Quest", QuestIndex = 2, EnemyName = "Mercenary", QuestPos = CFrame.new(-425, 73, 1835) },
+	{ MinLevel = 700, MaxLevel = 724, QuestName = "Area1Quest", QuestIndex = 1, EnemyName = "Raider", QuestPos = CFrame.new(-425, 73, 1835) },
 
--- 4. Fruit Buy & Store Loop
-task.spawn(function()
-    while task.wait(5) do
-        if _G.JazzHub.AutoStoreFruit then
-            pcall(function()
-                for _, item in pairs(LocalPlayer.Backpack:GetChildren()) do
-                    if item:IsA("Tool") and string.find(item.Name, "Fruit") then
-                        CommF:InvokeServer("StoreFruit", item.Name, item)
-                    end
-                end
-            end)
-        end
-        
-        if _G.JazzHub.AutoRollFruit then
-            pcall(function()
-                CommF:InvokeServer("Cousin", "Buy")
-            end)
-        end
-    end
-end)
+	-- FIRST SEA (Lv. 1 - 699)
+	{ MinLevel = 650, MaxLevel = 699, QuestName = "FountainQuest", QuestIndex = 2, EnemyName = "Galley Captain", QuestPos = CFrame.new(5255, 39, 4050) },
+	{ MinLevel = 625, MaxLevel = 649, QuestName = "FountainQuest", QuestIndex = 1, EnemyName = "Galley Pirate", QuestPos = CFrame.new(5255, 39, 4050) },
+	{ MinLevel = 550, MaxLevel = 624, QuestName = "SkyExp2Quest", QuestIndex = 2, EnemyName = "Royal Soldier", QuestPos = CFrame.new(-7905, 5636, -1410) },
+	{ MinLevel = 525, MaxLevel = 549, QuestName = "SkyExp2Quest", QuestIndex = 1, EnemyName = "Royal Squad", QuestPos = CFrame.new(-7905, 5636, -1410) },
+	{ MinLevel = 475, MaxLevel = 524, QuestName = "SkyExp1Quest", QuestIndex = 2, EnemyName = "Shanda", QuestPos = CFrame.new(-7860, 5545, -380) },
+	{ MinLevel = 450, MaxLevel = 474, QuestName = "SkyExp1Quest", QuestIndex = 1, EnemyName = "God's Guard", QuestPos = CFrame.new(-4720, 845, -1950) },
+	{ MinLevel = 400, MaxLevel = 449, QuestName = "FishmanQuest", QuestIndex = 2, EnemyName = "Fishman Commando", QuestPos = CFrame.new(61122, 18, 1565) },
+	{ MinLevel = 375, MaxLevel = 399, QuestName = "FishmanQuest", QuestIndex = 1, EnemyName = "Fishman Warrior", QuestPos = CFrame.new(61122, 18, 1565) },
+	{ MinLevel = 325, MaxLevel = 374, QuestName = "MagmaQuest", QuestIndex = 2, EnemyName = "Military Spy", QuestPos = CFrame.new(-5315, 12, 8515) },
+	{ MinLevel = 300, MaxLevel = 324, QuestName = "MagmaQuest", QuestIndex = 1, EnemyName = "Military Soldier", QuestPos = CFrame.new(-5315, 12, 8515) },
+	{ MinLevel = 275, MaxLevel = 299, QuestName = "ColosseumQuest", QuestIndex = 2, EnemyName = "Gladiator", QuestPos = CFrame.new(-1575, 7, -2985) },
+	{ MinLevel = 250, MaxLevel = 274, QuestName = "ColosseumQuest", QuestIndex = 1, EnemyName = "Toga Warrior", QuestPos = CFrame.new(-1575, 7, -2985) },
+	{ MinLevel = 210, MaxLevel = 249, QuestName = "PrisonerQuest", QuestIndex = 2, EnemyName = "Dangerous Prisoner", QuestPos = CFrame.new(5310, 0, 475) },
+	{ MinLevel = 190, MaxLevel = 209, QuestName = "PrisonerQuest", QuestIndex = 1, EnemyName = "Prisoner", QuestPos = CFrame.new(5310, 0, 475) },
+	{ MinLevel = 175, MaxLevel = 189, QuestName = "SkyQuest", QuestIndex = 2, EnemyName = "Dark Master", QuestPos = CFrame.new(-4840, 718, -2620) },
+	{ MinLevel = 150, MaxLevel = 174, QuestName = "SkyQuest", QuestIndex = 1, EnemyName = "Sky Bandit", QuestPos = CFrame.new(-4840, 718, -2620) },
+}
 
--- 5. Targeting Helper
-local function GetNearestEnemy()
-    local target = nil
-    local shortestDistance = math.huge
-    local enemies = Workspace:FindFirstChild("Enemies")
+-- Key Landmarks & Puzzle Locations
+local Landmarks = {
+	TempleOfTime = CFrame.new(28286, 14897, 103),
+	SealedKingTablet = CFrame.new(-5085, 315, -3150),
+	GreatTreeTop = CFrame.new(2680, 1680, -7190),
+	CryptMaster = CFrame.new(-12550, 337, -7470),
+	RaidLobbyThirdSea = CFrame.new(-5085, 315, -3150),
+	RaidLobbySecondSea = CFrame.new(-6438, 250, -4500),
+	TikiOutpost = CFrame.new(-16540, 105, -170),
+	HydraIsland = CFrame.new(5205, 1004, 748),
+	SecondSeaCafe = CFrame.new(-380, 77, 255),
+	FirstSeaFountain = CFrame.new(5255, 39, 4050),
+}
 
-    if enemies and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-        local myPos = LocalPlayer.Character.HumanoidRootPart.Position
+local RaidTypes = {
+	"Buddha",
+	"Flame",
+	"Magma",
+	"Light",
+	"Ice",
+	"Dark",
+	"Quake",
+	"Sand",
+	"Spider",
+	"Dough",
+	"Phoenix",
+}
 
-        for _, enemy in pairs(enemies:GetChildren()) do
-            local humanoid = enemy:FindFirstChild("Humanoid")
-            local hrp = enemy:FindFirstChild("HumanoidRootPart")
+local TeleportLocations = {
+	{ Name = "Raid Lab (Castle T3)", Pos = Landmarks.RaidLobbyThirdSea },
+	{ Name = "Temple of Time (V4)", Pos = Landmarks.TempleOfTime },
+	{ Name = "Crypt Master (CDK)", Pos = Landmarks.CryptMaster },
+	{ Name = "Great Tree Top (V4)", Pos = Landmarks.GreatTreeTop },
+	{ Name = "Tiki Outpost (T3)", Pos = Landmarks.TikiOutpost },
+	{ Name = "Hydra Island", Pos = Landmarks.HydraIsland },
+	{ Name = "Cafe (Second Sea)", Pos = Landmarks.SecondSeaCafe },
+	{ Name = "Fountain City (First Sea)", Pos = Landmarks.FirstSeaFountain },
+}
 
-            if humanoid and hrp and humanoid.Health > 0 then
-                local dist = (hrp.Position - myPos).Magnitude
-                if dist < shortestDistance then
-                    shortestDistance = dist
-                    target = enemy
-                end
-            end
-        end
-    end
-    return target
+local DefaultBossList = {
+	"Any Boss",
+	"rip_indra True Form",
+	"Dough King",
+	"Cake Queen",
+	"Soul Reaper",
+	"Cursed Skeleton",
+	"Longma",
+	"Tyrant of the Skies",
+	"Stone",
+	"Island Empress",
+	"Kilo Admiral",
+	"Captain Elephant",
+	"Beautiful Pirate",
+	"Don Swan",
+	"Diamond",
+	"Jeremy",
+	"Fajita",
+	"Awakened Ice Admiral",
+	"Smoke Admiral",
+	"Cursed Captain",
+}
+
+-- Core Utilities
+local function notify(title, text)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = title,
+			Text = text,
+			Duration = 4,
+		})
+	end)
 end
 
--- 6. Main Farm Movement Loop
-task.spawn(function()
-    while task.wait() do
-        if _G.JazzHub.AutoFarm then
-            pcall(function()
-                local character = LocalPlayer.Character
-                if character and character:FindFirstChild("HumanoidRootPart") then
-                    local hrp = character.HumanoidRootPart
-                    local targetMob = GetNearestEnemy()
+local function setStatus(msg)
+	RuntimeState.StatusText = msg
+end
 
-                    if targetMob and targetMob:FindFirstChild("HumanoidRootPart") then
-                        local mobHrp = targetMob.HumanoidRootPart
+local function getCharacterParts()
+	local char = player.Character
+	if not char then return nil, nil, nil end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not hum or not root or hum.Health <= 0 then
+		return char, nil, hum
+	end
+	return char, root, hum
+end
 
-                        hrp.CFrame = mobHrp.CFrame * CFrame.new(0, _G.JazzHub.FarmDistanceAbove, 0) * CFrame.Angles(math.rad(-90), 0, 0)
-                        
-                        if character:FindFirstChild("Humanoid") then
-                            character.Humanoid:ChangeState(11)
-                        end
-                    end
-                end
-            end)
-        end
-    end
+local function getCommF()
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	local commF = remotes and remotes:FindFirstChild("CommF_")
+	if commF and commF:IsA("RemoteFunction") then
+		return commF
+	end
+	return nil
+end
+
+local function invokeCommF(...)
+	local commF = getCommF()
+	if not commF then return false, nil end
+	return pcall(commF.InvokeServer, commF, ...)
+end
+
+local function getLevel()
+	local data = player:FindFirstChild("Data")
+	local levelStat = data and data:FindFirstChild("Level")
+	if levelStat and (levelStat:IsA("NumberValue") or levelStat:IsA("IntValue")) then
+		return levelStat.Value
+	end
+	local leaderstats = player:FindFirstChild("leaderstats")
+	local altLevel = leaderstats and (leaderstats:FindFirstChild("Level") or leaderstats:FindFirstChild("Lvl"))
+	if altLevel and (altLevel:IsA("NumberValue") or altLevel:IsA("IntValue")) then
+		return altLevel.Value
+	end
+	return 1
+end
+
+local function getBestQuest()
+	local lvl = getLevel()
+	for _, q in ipairs(Quests) do
+		if lvl >= q.MinLevel and lvl <= q.MaxLevel then
+			return q
+		end
+	end
+	return Quests[#Quests]
+end
+
+local function cancelActiveTween()
+	if RuntimeState.ActiveTween then
+		pcall(function()
+			RuntimeState.ActiveTween:Cancel()
+		end)
+		RuntimeState.ActiveTween = nil
+	end
+end
+
+local function tryEntranceTeleport(targetCFrame)
+	if not Config.UseEntranceRemotes then return false end
+	local _, root = getCharacterParts()
+	if not root then return false end
+
+	local dist = (root.Position - targetCFrame.Position).Magnitude
+	if dist < Config.EntranceThresholdStuds then
+		return false
+	end
+
+	local ok = invokeCommF("requestEntrance", targetCFrame.Position)
+	if ok then
+		task.wait(0.2)
+		local _, afterRoot = getCharacterParts()
+		if afterRoot and (afterRoot.Position - targetCFrame.Position).Magnitude < dist * 0.5 then
+			return true
+		end
+	end
+	return false
+end
+
+local function tweenTo(targetCFrame, cancelCondition)
+	local _, root = getCharacterParts()
+	if not root then return false end
+
+	cancelActiveTween()
+	tryEntranceTeleport(targetCFrame)
+
+	_, root = getCharacterParts()
+	if not root then return false end
+
+	local dist = (root.Position - targetCFrame.Position).Magnitude
+	if dist < 4 then
+		root.CFrame = targetCFrame
+		return true
+	end
+
+	local duration = math.max(dist / math.max(Config.TweenSpeed, 25), 0.05)
+	local tween = TweenService:Create(
+		root,
+		TweenInfo.new(duration, Enum.EasingStyle.Linear),
+		{ CFrame = targetCFrame }
+	)
+	RuntimeState.ActiveTween = tween
+
+	local completed = false
+	local conn = tween.Completed:Connect(function()
+		completed = true
+	end)
+
+	tween:Play()
+	while not completed and RuntimeState.Running do
+		local _, currentRoot = getCharacterParts()
+		if not currentRoot then
+			tween:Cancel()
+			conn:Disconnect()
+			RuntimeState.ActiveTween = nil
+			return false
+		end
+		if cancelCondition and cancelCondition() then
+			tween:Cancel()
+			conn:Disconnect()
+			RuntimeState.ActiveTween = nil
+			return false
+		end
+		task.wait(0.05)
+	end
+
+	conn:Disconnect()
+	if RuntimeState.ActiveTween == tween then
+		RuntimeState.ActiveTween = nil
+	end
+	return completed
+end
+
+local function getAvailableBosses()
+	local seen = { ["Any Boss"] = true }
+	local list = { "Any Boss" }
+
+	local enemiesFolder = Workspace:FindFirstChild("Enemies")
+	if enemiesFolder then
+		for _, mob in ipairs(enemiesFolder:GetChildren()) do
+			local hum = mob:FindFirstChildOfClass("Humanoid")
+			local isBoss = string.find(mob.Name, "%[Boss%]") ~= nil or (hum and hum.MaxHealth >= 25000)
+			if isBoss and not seen[mob.Name] then
+				seen[mob.Name] = true
+				table.insert(list, mob.Name)
+			end
+		end
+	end
+
+	for _, name in ipairs(DefaultBossList) do
+		if not seen[name] then
+			seen[name] = true
+			table.insert(list, name)
+		end
+	end
+
+	return list
+end
+
+local function getNextEnemy(enemyName, bossOnly)
+	local enemiesFolder = Workspace:FindFirstChild("Enemies")
+	if not enemiesFolder then return nil, nil, nil end
+
+	local _, myRoot = getCharacterParts()
+	local bestMob, bestRoot, bestHum = nil, nil, nil
+	local bestDist = math.huge
+
+	for _, mob in ipairs(enemiesFolder:GetChildren()) do
+		local hum = mob:FindFirstChildOfClass("Humanoid")
+		local root = mob:FindFirstChild("HumanoidRootPart")
+		if hum and root and hum.Health > 0 then
+			local matchesName = (not enemyName or mob.Name == enemyName)
+			local isBoss = string.find(mob.Name, "%[Boss%]") ~= nil or hum.MaxHealth >= 25000
+			local matchesBoss = (not bossOnly or isBoss)
+			if matchesName and matchesBoss then
+				local dist = myRoot and (myRoot.Position - root.Position).Magnitude or 0
+				if dist < bestDist then
+					bestDist = dist
+					bestMob, bestRoot, bestHum = mob, root, hum
+				end
+			end
+		end
+	end
+
+	return bestMob, bestRoot, bestHum
+end
+
+local function bringNearbyMobs(enemyName, centerCFrame)
+	if not Config.BringMobs then return end
+	local enemiesFolder = Workspace:FindFirstChild("Enemies")
+	if not enemiesFolder then return end
+
+	for _, mob in ipairs(enemiesFolder:GetChildren()) do
+		if not enemyName or mob.Name == enemyName then
+			local hum = mob:FindFirstChildOfClass("Humanoid")
+			local root = mob:FindFirstChild("HumanoidRootPart")
+			if hum and root and hum.Health > 0 then
+				if (root.Position - centerCFrame.Position).Magnitude <= 220 then
+					root.CFrame = centerCFrame
+					root.CanCollide = false
+				end
+			end
+		end
+	end
+end
+
+local function equipSpecificTool(toolName)
+	local char = player.Character
+	local backpack = player:FindFirstChild("Backpack")
+	if not char or not backpack then return false end
+
+	if toolName and toolName ~= "" then
+		local equipped = char:FindFirstChild(toolName)
+		if equipped and equipped:IsA("Tool") then
+			return true
+		end
+		local desired = backpack:FindFirstChild(toolName)
+		if desired and desired:IsA("Tool") then
+			desired.Parent = char
+			return true
+		end
+		return false
+	end
+
+	if char:FindFirstChildOfClass("Tool") then
+		return true
+	end
+
+	local tool = backpack:FindFirstChildOfClass("Tool")
+	if tool then
+		tool.Parent = char
+		return true
+	end
+	return false
+end
+
+local function equipWeapon()
+	local wanted = string.match(Config.PreferredWeapon or "", "^%s*(.-)%s*$")
+	if wanted ~= "" and equipSpecificTool(wanted) then
+		return
+	end
+	equipSpecificTool("")
+end
+
+local function hasToolInInventory(toolName)
+	local char = player.Character
+	local backpack = player:FindFirstChild("Backpack")
+	if char and char:FindFirstChild(toolName) then return true end
+	if backpack and backpack:FindFirstChild(toolName) then return true end
+	return false
+end
+
+local function getToolMastery(toolName)
+	local char = player.Character
+	local backpack = player:FindFirstChild("Backpack")
+	local tool = (char and char:FindFirstChild(toolName)) or (backpack and backpack:FindFirstChild(toolName))
+	if not tool then return 0 end
+	local levelVal = tool:FindFirstChild("Level")
+	if levelVal and (levelVal:IsA("IntValue") or levelVal:IsA("NumberValue")) then
+		return levelVal.Value
+	end
+	local attr = tool:GetAttribute("Level") or tool:GetAttribute("Mastery")
+	return type(attr) == "number" and attr or 0
+end
+
+local function findFruitTool()
+	local wanted = string.match(Config.FruitToolName or "", "^%s*(.-)%s*$")
+	local char = player.Character
+	local backpack = player:FindFirstChild("Backpack")
+
+	if wanted ~= "" then
+		if char and char:FindFirstChild(wanted) then return char:FindFirstChild(wanted) end
+		if backpack and backpack:FindFirstChild(wanted) then return backpack:FindFirstChild(wanted) end
+	end
+
+	for _, container in ipairs({ char, backpack }) do
+		if container then
+			for _, item in ipairs(container:GetChildren()) do
+				if item:IsA("Tool") and (item.ToolTip == "Blox Fruit" or string.find(string.lower(item.Name), "fruit")) then
+					return item
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function pressKey(keyCode)
+	pcall(function()
+		VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
+		task.wait(0.05)
+		VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
+	end)
+end
+
+local function triggerAttack()
+	pcall(function()
+		VirtualUser:CaptureController()
+		VirtualUser:Button1Down(Vector2.new(1280, 672))
+		task.wait(0.03)
+		VirtualUser:Button1Up(Vector2.new(1280, 672))
+	end)
+end
+
+local function castFruitSkills(patternName)
+	triggerAttack()
+	if patternName == "Basic M1 Only" then return end
+
+	local keyMap = {
+		Z = Enum.KeyCode.Z,
+		X = Enum.KeyCode.X,
+		C = Enum.KeyCode.C,
+		V = Enum.KeyCode.V,
+		F = Enum.KeyCode.F,
+	}
+	for token in string.gmatch(patternName or "", "([ZXCVF])") do
+		local kc = keyMap[token]
+		if kc then
+			pressKey(kc)
+			task.wait(0.06)
+		end
+	end
+end
+
+-- Module 1: Awakening, Haki & Auto Stats
+local PlayerUtilityModule = {}
+
+function PlayerUtilityModule.getV4Meter(char)
+	local valObj = (char and (char:FindFirstChild("RaceEnergy") or char:FindFirstChild("Awakening")))
+		or player:FindFirstChild("RaceEnergy")
+		or player:FindFirstChild("Awakening")
+
+	if valObj and (valObj:IsA("NumberValue") or valObj:IsA("IntValue")) then
+		return math.floor(valObj.Value)
+	end
+	if char then
+		local attr = char:GetAttribute("RaceEnergy") or char:GetAttribute("Awakening")
+		if type(attr) == "number" then
+			return math.floor(attr)
+		end
+	end
+	return 0
+end
+
+function PlayerUtilityModule.getRaceName()
+	local data = player:FindFirstChild("Data")
+	local raceVal = data and data:FindFirstChild("Race")
+	if raceVal and raceVal:IsA("StringValue") then
+		return raceVal.Value
+	end
+	local attr = player:GetAttribute("Race")
+	return type(attr) == "string" and attr or "Unknown"
+end
+
+function PlayerUtilityModule.step()
+	if not RuntimeState.Running then return end
+	local char, root = getCharacterParts()
+	if not char or not root then return end
+
+	if Config.AutoHaki then
+		local hasBuso = char:FindFirstChild("HasBuso") or char:GetAttribute("HasBuso")
+		if not hasBuso then
+			invokeCommF("Buso")
+		end
+		local kenDodges = char:GetAttribute("KenDodges")
+		local kenObj = char:FindFirstChild("Ken") or char:FindFirstChild("Observation")
+		if kenDodges == 0 or (kenObj and kenObj:IsA("BoolValue") and not kenObj.Value) then
+			pressKey(Config.KenKey)
+		end
+	end
+
+	if Config.AutoAwakenV4 and PlayerUtilityModule.getV4Meter(char) >= 100 then
+		pressKey(Config.V4Key)
+	end
+
+	if Config.AutoStats then
+		local data = player:FindFirstChild("Data")
+		local points = data and data:FindFirstChild("Points")
+		if points and (points:IsA("IntValue") or points:IsA("NumberValue")) and points.Value > 0 then
+			invokeCommF("AddPoint", Config.StatPriority, 1)
+		end
+	end
+end
+
+-- Module 2: Mirage Island & Full Moon Watcher
+local MirageMoonModule = {}
+
+function MirageMoonModule.isFullMoon()
+	local sky = Lighting:FindFirstChildOfClass("Sky")
+	local moonId = sky and sky.MoonTextureId or ""
+	local isNight = Lighting.ClockTime >= 18 or Lighting.ClockTime <= 5
+	return isNight and moonId ~= ""
+end
+
+function MirageMoonModule.findMirageIsland()
+	local map = Workspace:FindFirstChild("Map")
+	if map then
+		for _, child in ipairs(map:GetChildren()) do
+			if string.find(string.lower(child.Name), "mirage") then
+				return child
+			end
+		end
+	end
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if string.find(string.lower(child.Name), "mirage") then
+			return child
+		end
+	end
+	return nil
+end
+
+function MirageMoonModule.getHighestPoint(model)
+	local bestPos = nil
+	local maxY = -math.huge
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Position.Y > maxY then
+			maxY = desc.Position.Y
+			bestPos = desc.Position
+		end
+	end
+	return bestPos and CFrame.new(bestPos + Vector3.new(0, 6, 0)) or nil
+end
+
+function MirageMoonModule.step()
+	if not Config.WatchMirageAndMoon or not RuntimeState.Running then return end
+
+	local fullMoon = MirageMoonModule.isFullMoon()
+	if fullMoon and not RuntimeState.LastMoonActive then
+		notify("Full Moon Watcher", "Full Moon active in Lighting.")
+	end
+	RuntimeState.LastMoonActive = fullMoon
+
+	local mirage = MirageMoonModule.findMirageIsland()
+	local mirageName = mirage and mirage.Name or nil
+	if mirageName and mirageName ~= RuntimeState.LastMirageName then
+		notify("Mirage Island", mirageName .. " detected in Workspace.")
+	end
+	RuntimeState.LastMirageName = mirageName
+
+	if mirage and Config.AutoMirageMove and not Config.AutoTrial then
+		local peakCFrame = MirageMoonModule.getHighestPoint(mirage)
+		if peakCFrame then
+			setStatus("Moving to Mirage peak")
+			tweenTo(peakCFrame, function()
+				return not Config.AutoMirageMove or Config.AutoTrial or not MirageMoonModule.findMirageIsland()
+			end)
+		end
+	end
+end
+
+-- Module 3: Items & Swords (Auto CDK & Auto TTK)
+local SwordQuestModule = {}
+
+function SwordQuestModule.stepCDK()
+	if not Config.AutoCDK or not RuntimeState.Running then return false end
+
+	local hasYama = hasToolInInventory("Yama")
+	local hasTushita = hasToolInInventory("Tushita")
+	if not hasYama or not hasTushita then
+		setStatus("CDK: Missing Yama or Tushita")
+		task.wait(1)
+		return true
+	end
+
+	local yamaMast = getToolMastery("Yama")
+	local tushitaMast = getToolMastery("Tushita")
+	if yamaMast < 350 or tushitaMast < 350 then
+		local targetSword = (yamaMast < 350) and "Yama" or "Tushita"
+		equipSpecificTool(targetSword)
+		local q = getBestQuest()
+		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
+		if mob and mobRoot and mobHum then
+			setStatus(string.format("CDK Mastery (%s: %d/350)", targetSword, getToolMastery(targetSword)))
+			while Config.AutoCDK and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
+				local _, myRoot = getCharacterParts()
+				if not myRoot or not mobRoot.Parent then break end
+				myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+				triggerAttack()
+				task.wait(0.1)
+			end
+		else
+			tweenTo(q.QuestPos * CFrame.new(0, 20, 0))
+		end
+		return true
+	end
+
+	local skel, skelRoot, skelHum = getNextEnemy("Cursed Skeleton", false)
+	if skel and skelRoot and skelHum then
+		equipSpecificTool("Yama")
+		setStatus("CDK: Fighting Cursed Skeleton")
+		while Config.AutoCDK and RuntimeState.Running and skel.Parent and skelHum.Health > 0 do
+			local _, myRoot = getCharacterParts()
+			if not myRoot or not skelRoot.Parent then break end
+			myRoot.CFrame = skelRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+			triggerAttack()
+			task.wait(0.1)
+		end
+		return true
+	end
+
+	setStatus("CDK: Moving to Crypt Master")
+	tweenTo(Landmarks.CryptMaster, function()
+		return not Config.AutoCDK
+	end)
+	invokeCommF("CDKQuest", "Progress", "Good")
+	invokeCommF("CDKQuest", "Progress", "Evil")
+	task.wait(1)
+	return true
+end
+
+function SwordQuestModule.stepTTK()
+	if not Config.AutoTTK or not RuntimeState.Running then return false end
+
+	local ttkSwords = { "Saishi", "Oroshi", "Shizu" }
+	if Config.TTKMode == "Check Sword Dealer" then
+		setStatus("TTK: Checking Legendary Sword Dealer")
+		invokeCommF("LegendarySwordDealer", "1")
+		invokeCommF("LegendarySwordDealer", "2")
+		invokeCommF("LegendarySwordDealer", "3")
+		task.wait(1.5)
+		return true
+	end
+
+	for _, swordName in ipairs(ttkSwords) do
+		if hasToolInInventory(swordName) and getToolMastery(swordName) < 300 then
+			equipSpecificTool(swordName)
+			local q = getBestQuest()
+			local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
+			if mob and mobRoot and mobHum then
+				setStatus(string.format("TTK Mastery (%s: %d/300)", swordName, getToolMastery(swordName)))
+				while Config.AutoTTK and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
+					local _, myRoot = getCharacterParts()
+					if not myRoot or not mobRoot.Parent then break end
+					myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+					triggerAttack()
+					task.wait(0.1)
+				end
+			else
+				tweenTo(q.QuestPos * CFrame.new(0, 20, 0))
+			end
+			return true
+		end
+	end
+
+	setStatus("TTK: Ready for Mysterious Man ($2M)")
+	task.wait(1)
+	return true
+end
+
+-- Module 4: Auto Bounty Hunt
+local BountyModule = {}
+
+function BountyModule.getTargetPlayer()
+	local _, myRoot = getCharacterParts()
+	if not myRoot then return nil, nil, nil end
+
+	local bestPlr, bestRoot, bestHum = nil, nil, nil
+	local bestDist = math.huge
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= player and plr.Character then
+			local matchesName = (Config.TargetPlayer == "Nearest Player" or plr.Name == Config.TargetPlayer or plr.DisplayName == Config.TargetPlayer)
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			local root = plr.Character:FindFirstChild("HumanoidRootPart")
+			local hasForceField = plr.Character:FindFirstChildOfClass("ForceField") ~= nil
+			if matchesName and hum and root and hum.Health > 0 and not hasForceField then
+				local dist = (myRoot.Position - root.Position).Magnitude
+				if dist < bestDist then
+					bestDist = dist
+					bestPlr, bestRoot, bestHum = plr, root, hum
+				end
+			end
+		end
+	end
+
+	return bestPlr, bestRoot, bestHum
+end
+
+function BountyModule.step()
+	if not Config.AutoBounty or not RuntimeState.Running then return false end
+
+	local _, myRoot, myHum = getCharacterParts()
+	if not myRoot or not myHum then
+		task.wait(0.4)
+		return true
+	end
+
+	local healthPct = (myHum.Health / math.max(myHum.MaxHealth, 1)) * 100
+	if healthPct <= Config.BountySafeHealthPct then
+		setStatus(string.format("Bounty: Low HP (%.0f%%) Evading", healthPct))
+		myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 120, 0)
+		task.wait(0.4)
+		return true
+	end
+
+	local targetPlr, targetRoot, targetHum = BountyModule.getTargetPlayer()
+	if not targetPlr or not targetRoot or not targetHum then
+		setStatus("Bounty: Scanning for valid target")
+		task.wait(0.5)
+		return true
+	end
+
+	setStatus("Bounty: Hunting " .. targetPlr.DisplayName)
+	equipWeapon()
+	tweenTo(targetRoot.CFrame * CFrame.new(0, 5, 4), function()
+		return not Config.AutoBounty or not targetRoot.Parent or targetHum.Health <= 0
+	end)
+
+	while Config.AutoBounty and RuntimeState.Running and targetRoot.Parent and targetHum.Health > 0 do
+		local _, curRoot, curHum = getCharacterParts()
+		if not curRoot or not curHum then break end
+		if ((curHum.Health / math.max(curHum.MaxHealth, 1)) * 100) <= Config.BountySafeHealthPct then
+			break
+		end
+		if targetPlr.Character and targetPlr.Character:FindFirstChildOfClass("ForceField") then
+			break
+		end
+		curRoot.CFrame = targetRoot.CFrame * CFrame.new(0, 3, 4)
+		triggerAttack()
+		task.wait(0.08)
+	end
+
+	return true
+end
+
+-- Module 5: Auto Raid & Devil Fruit Mastery
+local RaidAndFruitModule = {}
+
+function RaidAndFruitModule.stepRaid()
+	if not Config.AutoRaid or not RuntimeState.Running then return false end
+
+	if Config.AutoBuyChip and (os.clock() - RuntimeState.LastChipBoughtAt) >= 4 then
+		invokeCommF("RaidsNpc", "Select", Config.SelectedRaid)
+		RuntimeState.LastChipBoughtAt = os.clock()
+	end
+
+	local mob, mobRoot, mobHum = getNextEnemy(nil, false)
+	if mob and mobRoot and mobHum then
+		setStatus("Raid (" .. Config.SelectedRaid .. "): " .. mob.Name)
+		equipWeapon()
+		while Config.AutoRaid and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
+			local _, myRoot = getCharacterParts()
+			if not myRoot or not mobRoot.Parent then break end
+			myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+			bringNearbyMobs(nil, mobRoot.CFrame)
+			triggerAttack()
+			task.wait(0.1)
+		end
+	else
+		setStatus("Raid (" .. Config.SelectedRaid .. "): Next island / waiting")
+		task.wait(0.35)
+	end
+
+	return true
+end
+
+function RaidAndFruitModule.stepFruitMastery()
+	if not Config.AutoFruitMastery or not RuntimeState.Running then return false end
+
+	local fruitTool = findFruitTool()
+	if not fruitTool then
+		setStatus("Fruit Mastery: No fruit tool found")
+		task.wait(1)
+		return true
+	end
+
+	local currentMast = getToolMastery(fruitTool.Name)
+	if currentMast >= Config.TargetFruitMastery then
+		setStatus(string.format("Fruit Mastery Done (%s: %d)", fruitTool.Name, currentMast))
+		task.wait(1)
+		return true
+	end
+
+	equipSpecificTool(fruitTool.Name)
+	local q = getBestQuest()
+	local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
+	if mob and mobRoot and mobHum then
+		setStatus(string.format("Fruit Mastery (%s: %d/%d)", fruitTool.Name, currentMast, Config.TargetFruitMastery))
+		while Config.AutoFruitMastery and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
+			local _, myRoot = getCharacterParts()
+			if not myRoot or not mobRoot.Parent then break end
+			myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+			bringNearbyMobs(q.EnemyName, mobRoot.CFrame)
+			castFruitSkills(Config.FruitSkillPattern)
+			task.wait(0.12)
+		end
+	else
+		setStatus("Fruit Mastery: Moving to quest zone")
+		tweenTo(q.QuestPos * CFrame.new(0, 22, 0), function()
+			return not Config.AutoFruitMastery or getNextEnemy(q.EnemyName, false) ~= nil
+		end)
+	end
+
+	return true
+end
+
+-- Module 6: Race Unlock & Temple Trial Automator
+local EventModule = {}
+
+function EventModule.stepRaceUnlock()
+	if not Config.AutoUnlockRaceV4 or not RuntimeState.Running then return false end
+
+	local stepName = Config.RaceUnlockStep
+	if stepName == "1. Sealed King & Great Tree" then
+		setStatus("V4 Unlock: Sealed King -> Great Tree")
+		tweenTo(Landmarks.SealedKingTablet, function() return not Config.AutoUnlockRaceV4 end)
+		task.wait(0.4)
+		tweenTo(Landmarks.GreatTreeTop, function() return not Config.AutoUnlockRaceV4 end)
+		task.wait(0.4)
+		tweenTo(Landmarks.TempleOfTime, function() return not Config.AutoUnlockRaceV4 end)
+		task.wait(1)
+	elseif stepName == "2. Mirage Moon Resonance" then
+		local mirage = MirageMoonModule.findMirageIsland()
+		if mirage then
+			local peak = MirageMoonModule.getHighestPoint(mirage)
+			if peak then
+				setStatus("V4 Unlock: Mirage Peak Resonance")
+				tweenTo(peak, function() return not Config.AutoUnlockRaceV4 end)
+				pressKey(Enum.KeyCode.T)
+			end
+		else
+			setStatus("V4 Unlock: Waiting for Mirage Island")
+			task.wait(1)
+		end
+	else
+		setStatus("V4 Unlock: Moving to Temple Lever/Door")
+		tweenTo(Config.TrialDoorCFrame, function() return not Config.AutoUnlockRaceV4 end)
+		task.wait(1)
+	end
+
+	return true
+end
+
+function EventModule.stepTrial()
+	if not Config.AutoTrial or not RuntimeState.Running then return false end
+
+	local _, root = getCharacterParts()
+	if not root then
+		task.wait(0.5)
+		return true
+	end
+
+	if (root.Position - Config.TrialDoorCFrame.Position).Magnitude > 15 then
+		setStatus("Moving to Trial Door")
+		tweenTo(Config.TrialDoorCFrame, function()
+			return not Config.AutoTrial
+		end)
+	end
+
+	if not MirageMoonModule.isFullMoon() then
+		setStatus("Trial: Waiting for Full Moon")
+		task.wait(1)
+		return true
+	end
+
+	local mob, mobRoot, mobHum = getNextEnemy(nil, false)
+	if mob and mobRoot and mobHum then
+		setStatus("Trial: Clearing " .. mob.Name)
+		equipWeapon()
+		while Config.AutoTrial and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
+			local _, myRoot = getCharacterParts()
+			if not myRoot or not mobRoot.Parent then break end
+			myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+			triggerAttack()
+			task.wait(0.1)
+		end
+	else
+		setStatus("Trial: Waiting for targets")
+		task.wait(0.25)
+	end
+
+	return true
+end
+
+function EventModule.stepSeaEvents()
+	if not Config.AutoSeaEvents or not RuntimeState.Running then return false end
+	local seaFolder = Workspace:FindFirstChild("SeaBeasts") or Workspace:FindFirstChild("Enemies")
+	if not seaFolder then return false end
+
+	for _, target in ipairs(seaFolder:GetChildren()) do
+		if string.find(string.lower(target.Name), "seabeast") or string.find(string.lower(target.Name), "ship") then
+			local hum = target:FindFirstChildOfClass("Humanoid")
+			local root = target:FindFirstChild("HumanoidRootPart") or target.PrimaryPart
+			if root and (not hum or hum.Health > 0) then
+				setStatus("Sea Event: " .. target.Name)
+				equipWeapon()
+				while Config.AutoSeaEvents and RuntimeState.Running and target.Parent and (not hum or hum.Health > 0) do
+					local _, myRoot = getCharacterParts()
+					if not myRoot then break end
+					myRoot.CFrame = root.CFrame * CFrame.new(0, 22, 0)
+					triggerAttack()
+					task.wait(0.12)
+				end
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Module 7: ESP & Fruit Sniper
+local ESPModule = {}
+
+local function createBillboard(adornee, text, color)
+	if not adornee or not adornee.Parent then return end
+	if adornee:FindFirstChild("RedzStyleESP") then return end
+
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "RedzStyleESP"
+	gui.Size = UDim2.new(0, 145, 0, 28)
+	gui.StudsOffset = Vector3.new(0, 3, 0)
+	gui.AlwaysOnTop = true
+	gui.Adornee = adornee
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 0.4
+	label.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+	label.TextColor3 = color
+	label.TextScaled = true
+	label.Font = Enum.Font.GothamBold
+	label.Text = text
+	label.Parent = gui
+
+	gui.Parent = adornee
+	table.insert(RuntimeState.ESPInstances, gui)
+end
+
+function ESPModule.clearAll()
+	for _, gui in ipairs(RuntimeState.ESPInstances) do
+		if gui and gui.Parent then
+			gui:Destroy()
+		end
+	end
+	table.clear(RuntimeState.ESPInstances)
+end
+
+local function isFruitInstance(inst)
+	if not inst then return false end
+	if (inst:IsA("Tool") or inst:IsA("Model")) and string.find(string.lower(inst.Name), "fruit") then
+		return true
+	end
+	return false
+end
+
+local function getPartFromInstance(inst)
+	if not inst or not inst.Parent then return nil end
+	if inst:IsA("BasePart") then return inst end
+	if inst:IsA("Model") then return inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart") end
+	if inst:IsA("Tool") then return inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart") end
+	return nil
+end
+
+function ESPModule.handleFruit(inst)
+	if not RuntimeState.Running or not isFruitInstance(inst) then return end
+	notify("Fruit Spawned", inst.Name .. " detected in Workspace.")
+
+	local part = getPartFromInstance(inst)
+	if Config.FruitESP and part then
+		createBillboard(part, "[Fruit] " .. inst.Name, Color3.fromRGB(255, 215, 0))
+	end
+
+	if Config.AutoCollectFruit and part then
+		setStatus("Collecting " .. inst.Name)
+		tweenTo(part.CFrame + Vector3.new(0, 3, 0), function()
+			return not Config.AutoCollectFruit or not inst.Parent
+		end)
+	end
+end
+
+function ESPModule.refreshPeriodic()
+	if not RuntimeState.Running then return end
+
+	if Config.PlayerESP then
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player and plr.Character then
+				local head = plr.Character:FindFirstChild("Head")
+				if head then
+					createBillboard(head, plr.DisplayName, Color3.fromRGB(115, 215, 255))
+				end
+			end
+		end
+	end
+
+	if Config.ChestESP then
+		for _, obj in ipairs(Workspace:GetChildren()) do
+			if string.find(string.lower(obj.Name), "chest") then
+				local part = getPartFromInstance(obj)
+				if part then
+					createBillboard(part, obj.Name, Color3.fromRGB(255, 175, 75))
+				end
+			end
+		end
+	end
+end
+
+function ESPModule.init()
+	for _, child in ipairs(Workspace:GetChildren()) do
+		ESPModule.handleFruit(child)
+	end
+	Workspace.ChildAdded:Connect(function(child)
+		ESPModule.handleFruit(child)
+	end)
+end
+
+-- Module 8: Multi-Tab Hub GUI
+local function createRedzStyleHub(config)
+	local parentGui = (gethui and gethui()) or game:GetService("CoreGui")
+	local ok = pcall(function()
+		local _ = parentGui.Name
+	end)
+	if not ok then
+		parentGui = player:WaitForChild("PlayerGui")
+	end
+
+	local existing = parentGui:FindFirstChild("RedzStyleControlHub")
+	if existing then
+		existing:Destroy()
+	end
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "RedzStyleControlHub"
+	screenGui.ResetOnSpawn = false
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.Parent = parentGui
+
+	-- Floating Open / Close Tab Pill
+	local openCloseTab = Instance.new("TextButton")
+	openCloseTab.Name = "OpenCloseTab"
+	openCloseTab.Size = UDim2.new(0, 126, 0, 32)
+	openCloseTab.Position = UDim2.new(0, 20, 0, 20)
+	openCloseTab.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+	openCloseTab.Text = "Close Hub [RShift]"
+	openCloseTab.TextColor3 = Color3.fromRGB(245, 245, 250)
+	openCloseTab.Font = Enum.Font.GothamBold
+	openCloseTab.TextSize = 11
+	openCloseTab.Parent = screenGui
+	Instance.new("UICorner", openCloseTab).CornerRadius = UDim.new(0, 8)
+
+	local pillStroke = Instance.new("UIStroke")
+	pillStroke.Color = Color3.fromRGB(210, 48, 58)
+	pillStroke.Thickness = 1.2
+	pillStroke.Parent = openCloseTab
+
+	-- Main Window
+	local mainFrame = Instance.new("Frame")
+	mainFrame.Name = "MainFrame"
+	mainFrame.Size = UDim2.new(0, 560, 0, 375)
+	mainFrame.Position = UDim2.new(0.5, -280, 0.5, -187)
+	mainFrame.BackgroundColor3 = Color3.fromRGB(16, 17, 22)
+	mainFrame.BorderSizePixel = 0
+	mainFrame.ClipsDescendants = true
+	mainFrame.Parent = screenGui
+	Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+
+	local mainStroke = Instance.new("UIStroke")
+	mainStroke.Color = Color3.fromRGB(48, 50, 62)
+	mainStroke.Thickness = 1
+	mainStroke.Parent = mainFrame
+
+	-- Top Header
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, 0, 0, 40)
+	header.BackgroundColor3 = Color3.fromRGB(22, 23, 30)
+	header.BorderSizePixel = 0
+	header.Parent = mainFrame
+
+	local accentBar = Instance.new("Frame")
+	accentBar.Size = UDim2.new(0, 4, 0, 22)
+	accentBar.Position = UDim2.new(0, 12, 0.5, -11)
+	accentBar.BackgroundColor3 = Color3.fromRGB(220, 48, 58)
+	accentBar.BorderSizePixel = 0
+	accentBar.Parent = header
+	Instance.new("UICorner", accentBar).CornerRadius = UDim.new(0, 3)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(0, 180, 1, 0)
+	title.Position = UDim2.new(0, 22, 0, 0)
+	title.BackgroundTransparency = 1
+	title.Text = "REDZ-STYLE HUB"
+	title.TextColor3 = Color3.fromRGB(245, 246, 252)
+	title.Font = Enum.Font.GothamBlack
+	title.TextSize = 14
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = header
+
+	local statusBanner = Instance.new("TextLabel")
+	statusBanner.Size = UDim2.new(1, -265, 0, 24)
+	statusBanner.Position = UDim2.new(0, 185, 0.5, -12)
+	statusBanner.BackgroundColor3 = Color3.fromRGB(28, 30, 39)
+	statusBanner.TextColor3 = Color3.fromRGB(185, 205, 245)
+	statusBanner.Font = Enum.Font.GothamMedium
+	statusBanner.TextSize = 11
+	statusBanner.TextTruncate = Enum.TextTruncate.AtEnd
+	statusBanner.Text = "Ready"
+	statusBanner.Parent = header
+	Instance.new("UICorner", statusBanner).CornerRadius = UDim.new(0, 6)
+
+	local minBtn = Instance.new("TextButton")
+	minBtn.Size = UDim2.new(0, 26, 0, 26)
+	minBtn.Position = UDim2.new(1, -66, 0.5, -13)
+	minBtn.BackgroundColor3 = Color3.fromRGB(38, 40, 52)
+	minBtn.Text = "-"
+	minBtn.TextColor3 = Color3.fromRGB(235, 238, 248)
+	minBtn.Font = Enum.Font.GothamBold
+	minBtn.TextSize = 15
+	minBtn.Parent = header
+	Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.new(0, 26, 0, 26)
+	closeBtn.Position = UDim2.new(1, -34, 0.5, -13)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(205, 48, 58)
+	closeBtn.Text = "X"
+	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 12
+	closeBtn.Parent = header
+	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+
+	-- Scrollable Left Sidebar
+	local sidebar = Instance.new("ScrollingFrame")
+	sidebar.Name = "Sidebar"
+	sidebar.Size = UDim2.new(0, 148, 1, -48)
+	sidebar.Position = UDim2.new(0, 8, 0, 44)
+	sidebar.BackgroundColor3 = Color3.fromRGB(21, 22, 29)
+	sidebar.BorderSizePixel = 0
+	sidebar.ScrollBarThickness = 2
+	sidebar.CanvasSize = UDim2.new(0, 0, 0, 0)
+	sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	sidebar.Parent = mainFrame
+	Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 8)
+
+	local sideLayout = Instance.new("UIListLayout")
+	sideLayout.Padding = UDim.new(0, 5)
+	sideLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	sideLayout.Parent = sidebar
+
+	local sidePad = Instance.new("UIPadding")
+	sidePad.PaddingTop = UDim.new(0, 8)
+	sidePad.PaddingLeft = UDim.new(0, 6)
+	sidePad.PaddingRight = UDim.new(0, 6)
+	sidePad.Parent = sidebar
+
+	-- Right Content Area
+	local contentArea = Instance.new("Frame")
+	contentArea.Name = "ContentArea"
+	contentArea.Size = UDim2.new(1, -170, 1, -48)
+	contentArea.Position = UDim2.new(0, 162, 0, 44)
+	contentArea.BackgroundColor3 = Color3.fromRGB(21, 22, 29)
+	contentArea.BorderSizePixel = 0
+	contentArea.Parent = mainFrame
+	Instance.new("UICorner", contentArea).CornerRadius = UDim.new(0, 8)
+
+	local pages = {}
+	local tabButtons = {}
+
+	local function createTab(tabName, order)
+		local tabBtn = Instance.new("TextButton")
+		tabBtn.Name = tabName .. "_Tab"
+		tabBtn.LayoutOrder = order
+		tabBtn.Size = UDim2.new(1, 0, 0, 31)
+		tabBtn.BackgroundColor3 = Color3.fromRGB(28, 30, 39)
+		tabBtn.Text = tabName
+		tabBtn.TextColor3 = Color3.fromRGB(190, 195, 210)
+		tabBtn.Font = Enum.Font.GothamBold
+		tabBtn.TextSize = 12
+		tabBtn.Parent = sidebar
+		Instance.new("UICorner", tabBtn).CornerRadius = UDim.new(0, 6)
+
+		local page = Instance.new("ScrollingFrame")
+		page.Name = tabName .. "_Page"
+		page.Size = UDim2.new(1, -12, 1, -12)
+		page.Position = UDim2.new(0, 6, 0, 6)
+		page.BackgroundTransparency = 1
+		page.BorderSizePixel = 0
+		page.ScrollBarThickness = 3
+		page.CanvasSize = UDim2.new(0, 0, 0, 0)
+		page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		page.Visible = false
+		page.Parent = contentArea
+
+		local list = Instance.new("UIListLayout")
+		list.Padding = UDim.new(0, 6)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Parent = page
+
+		pages[tabName] = page
+		tabButtons[tabName] = tabBtn
+
+		tabBtn.MouseButton1Click:Connect(function()
+			for name, p in pairs(pages) do
+				p.Visible = (name == tabName)
+			end
+			for name, btn in pairs(tabButtons) do
+				local active = (name == tabName)
+				btn.BackgroundColor3 = active and Color3.fromRGB(205, 48, 58) or Color3.fromRGB(28, 30, 39)
+				btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(190, 195, 210)
+			end
+		end)
+
+		return page
+	end
+
+	-- UI Element Builders
+	local function addSection(page, text, order)
+		local lbl = Instance.new("TextLabel")
+		lbl.LayoutOrder = order
+		lbl.Size = UDim2.new(1, -4, 0, 20)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = "  " .. string.upper(text)
+		lbl.TextColor3 = Color3.fromRGB(220, 75, 85)
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 11
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Parent = page
+	end
+
+	local function addToggle(page, labelText, configKey, order, onChanged)
+		local row = Instance.new("TextButton")
+		row.LayoutOrder = order
+		row.Size = UDim2.new(1, -4, 0, 32)
+		row.BackgroundColor3 = Color3.fromRGB(28, 30, 39)
+		row.AutoButtonColor = false
+		row.Text = ""
+		row.Parent = page
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -64, 1, 0)
+		lbl.Position = UDim2.new(0, 10, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = labelText
+		lbl.TextColor3 = Color3.fromRGB(230, 234, 244)
+		lbl.Font = Enum.Font.GothamMedium
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Parent = row
+
+		local badge = Instance.new("TextLabel")
+		badge.Size = UDim2.new(0, 44, 0, 20)
+		badge.Position = UDim2.new(1, -52, 0.5, -10)
+		badge.Font = Enum.Font.GothamBold
+		badge.TextSize = 11
+		badge.TextColor3 = Color3.fromRGB(255, 255, 255)
+		badge.Parent = row
+		Instance.new("UICorner", badge).CornerRadius = UDim.new(0, 5)
+
+		local function refresh()
+			local on = config[configKey] == true
+			badge.Text = on and "ON" or "OFF"
+			badge.BackgroundColor3 = on and Color3.fromRGB(46, 165, 95) or Color3.fromRGB(68, 72, 86)
+		end
+		refresh()
+
+		row.MouseButton1Click:Connect(function()
+			config[configKey] = not config[configKey]
+			refresh()
+			if onChanged then
+				onChanged(config[configKey])
+			end
+		end)
+	end
+
+	local function addButton(page, labelText, order, callback)
+		local btn = Instance.new("TextButton")
+		btn.LayoutOrder = order
+		btn.Size = UDim2.new(1, -4, 0, 30)
+		btn.BackgroundColor3 = Color3.fromRGB(34, 37, 48)
+		btn.Text = labelText
+		btn.TextColor3 = Color3.fromRGB(235, 238, 248)
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 12
+		btn.Parent = page
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+		btn.MouseButton1Click:Connect(function()
+			task.spawn(callback)
+		end)
+	end
+
+	local function addTextBoxRow(page, labelText, placeholderText, configKey, order)
+		local row = Instance.new("Frame")
+		row.LayoutOrder = order
+		row.Size = UDim2.new(1, -4, 0, 34)
+		row.BackgroundColor3 = Color3.fromRGB(28, 30, 39)
+		row.BorderSizePixel = 0
+		row.Parent = page
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(0.42, -8, 1, 0)
+		lbl.Position = UDim2.new(0, 10, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = labelText
+		lbl.TextColor3 = Color3.fromRGB(230, 234, 244)
+		lbl.Font = Enum.Font.GothamMedium
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Parent = row
+
+		local box = Instance.new("TextBox")
+		box.Size = UDim2.new(0.55, -8, 0, 24)
+		box.Position = UDim2.new(0.44, 0, 0.5, -12)
+		box.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+		box.TextColor3 = Color3.fromRGB(255, 255, 255)
+		box.PlaceholderColor3 = Color3.fromRGB(130, 136, 154)
+		box.PlaceholderText = placeholderText
+		box.Text = tostring(config[configKey] or "")
+		box.ClearTextOnFocus = false
+		box.Font = Enum.Font.GothamMedium
+		box.TextSize = 11
+		box.Parent = row
+		Instance.new("UICorner", box).CornerRadius = UDim.new(0, 5)
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(55, 59, 74)
+		stroke.Thickness = 1
+		stroke.Parent = box
+
+		box.FocusLost:Connect(function()
+			config[configKey] = box.Text
+		end)
+	end
+
+	local function addCycleOption(page, labelPrefix, configKey, options, order)
+		local btn = Instance.new("TextButton")
+		btn.LayoutOrder = order
+		btn.Size = UDim2.new(1, -4, 0, 30)
+		btn.BackgroundColor3 = Color3.fromRGB(30, 33, 44)
+		btn.TextColor3 = Color3.fromRGB(230, 235, 245)
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 12
+		btn.Parent = page
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+		local idx = 1
+		for i, v in ipairs(options) do
+			if v == config[configKey] then
+				idx = i
+				break
+			end
+		end
+		btn.Text = labelPrefix .. ": " .. tostring(config[configKey])
+
+		btn.MouseButton1Click:Connect(function()
+			idx = (idx % #options) + 1
+			config[configKey] = options[idx]
+			btn.Text = labelPrefix .. ": " .. tostring(config[configKey])
+		end)
+	end
+
+	local function addDynamicDropdown(page, labelPrefix, configKey, getOptionsFn, order)
+		local container = Instance.new("Frame")
+		container.LayoutOrder = order
+		container.Size = UDim2.new(1, -4, 0, 32)
+		container.BackgroundTransparency = 1
+		container.AutomaticSize = Enum.AutomaticSize.Y
+		container.Parent = page
+
+		local layout = Instance.new("UIListLayout")
+		layout.Padding = UDim.new(0, 4)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.Parent = container
+
+		local dropBtn = Instance.new("TextButton")
+		dropBtn.LayoutOrder = 1
+		dropBtn.Size = UDim2.new(1, 0, 0, 30)
+		dropBtn.BackgroundColor3 = Color3.fromRGB(30, 33, 44)
+		dropBtn.TextColor3 = Color3.fromRGB(235, 238, 248)
+		dropBtn.Font = Enum.Font.GothamBold
+		dropBtn.TextSize = 12
+		dropBtn.Text = labelPrefix .. ": " .. tostring(config[configKey]) .. "  [v]"
+		dropBtn.Parent = container
+		Instance.new("UICorner", dropBtn).CornerRadius = UDim.new(0, 6)
+
+		local menuFrame = Instance.new("ScrollingFrame")
+		menuFrame.LayoutOrder = 2
+		menuFrame.Size = UDim2.new(1, 0, 0, 112)
+		menuFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+		menuFrame.BorderSizePixel = 0
+		menuFrame.ScrollBarThickness = 3
+		menuFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+		menuFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		menuFrame.Visible = false
+		menuFrame.Parent = container
+		Instance.new("UICorner", menuFrame).CornerRadius = UDim.new(0, 6)
+
+		local menuStroke = Instance.new("UIStroke")
+		menuStroke.Color = Color3.fromRGB(58, 62, 78)
+		menuStroke.Thickness = 1
+		menuStroke.Parent = menuFrame
+
+		local menuList = Instance.new("UIListLayout")
+		menuList.Padding = UDim.new(0, 3)
+		menuList.SortOrder = Enum.SortOrder.LayoutOrder
+		menuList.Parent = menuFrame
+
+		local function rebuildOptions()
+			for _, child in ipairs(menuFrame:GetChildren()) do
+				if child:IsA("TextButton") then
+					child:Destroy()
+				end
+			end
+
+			local choices = getOptionsFn()
+			for i, choiceName in ipairs(choices) do
+				local itemBtn = Instance.new("TextButton")
+				itemBtn.LayoutOrder = i
+				itemBtn.Size = UDim2.new(1, -6, 0, 26)
+				itemBtn.BackgroundColor3 = (config[configKey] == choiceName)
+					and Color3.fromRGB(205, 48, 58)
+					or Color3.fromRGB(28, 30, 39)
+				itemBtn.TextColor3 = Color3.fromRGB(240, 242, 248)
+				itemBtn.Font = Enum.Font.GothamMedium
+				itemBtn.TextSize = 11
+				itemBtn.Text = choiceName
+				itemBtn.Parent = menuFrame
+				Instance.new("UICorner", itemBtn).CornerRadius = UDim.new(0, 5)
+
+				itemBtn.MouseButton1Click:Connect(function()
+					config[configKey] = choiceName
+					menuFrame.Visible = false
+					dropBtn.Text = labelPrefix .. ": " .. tostring(config[configKey]) .. "  [v]"
+				end)
+			end
+		end
+
+		dropBtn.MouseButton1Click:Connect(function()
+			if not menuFrame.Visible then
+				rebuildOptions()
+			end
+			menuFrame.Visible = not menuFrame.Visible
+			dropBtn.Text = labelPrefix .. ": " .. tostring(config[configKey]) .. (menuFrame.Visible and "  [^]" or "  [v]")
+		end)
+	end
+
+	-- Create All Feature Tabs
+	local farmPage = createTab("Auto Farm", 1)
+	local itemsPage = createTab("Auto CDK / TTK", 2)
+	local bountyPage = createTab("Auto Bounty", 3)
+	local racePage = createTab("Auto Race", 4)
+	local raidPage = createTab("Auto Raid", 5)
+	local fruitMastPage = createTab("Fruit Mastery", 6)
+	local seaPage = createTab("Sea & Boss", 7)
+	local espPage = createTab("Fruits & ESP", 8)
+	local tpPage = createTab("Teleport & Shop", 9)
+	local settingsPage = createTab("Settings", 10)
+
+	-- Tab 1: Auto Farm
+	addSection(farmPage, "Leveling & Combat", 1)
+	addToggle(farmPage, "Auto Quest Level Farm", "Farming", 2)
+	addTextBoxRow(farmPage, "Weapon Name", "Blank = Auto Tool", "PreferredWeapon", 3)
+	addToggle(farmPage, "Bring Nearby Mobs", "BringMobs", 4)
+	addToggle(farmPage, "Auto Aura (Buso) & Ken", "AutoHaki", 5)
+	addCycleOption(farmPage, "Hover Distance", "HoverHeight", { 6, 8, 12, 16 }, 6)
+	addSection(farmPage, "Stats Allocation", 7)
+	addToggle(farmPage, "Auto Spend Stat Points", "AutoStats", 8)
+	addCycleOption(farmPage, "Stat Priority", "StatPriority", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 9)
+
+	-- Tab 2: Auto CDK / TTK
+	addSection(itemsPage, "Cursed Dual Katana (CDK)", 1)
+	addToggle(itemsPage, "Auto CDK Mastery & Puzzle", "AutoCDK", 2)
+	addCycleOption(itemsPage, "CDK Focus", "CDKStage", { "Auto Detect", "Yama Trials", "Tushita Trials", "Cursed Skeleton" }, 3)
+	addButton(itemsPage, "Tween to Crypt Master", 4, function()
+		tweenTo(Landmarks.CryptMaster)
+	end)
+	addSection(itemsPage, "True Triple Katana (TTK)", 5)
+	addToggle(itemsPage, "Auto TTK Mastery / Dealer", "AutoTTK", 6)
+	addCycleOption(itemsPage, "TTK Mode", "TTKMode", { "Mastery Grind", "Check Sword Dealer" }, 7)
+
+	-- Tab 3: Auto Bounty
+	addSection(bountyPage, "Bounty / Honor Hunt", 1)
+	addToggle(bountyPage, "Auto Bounty Hunt", "AutoBounty", 2)
+	addDynamicDropdown(bountyPage, "Player Target", "TargetPlayer", function()
+		local list = { "Nearest Player" }
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= player then
+				table.insert(list, plr.Name)
+			end
+		end
+		return list
+	end, 3)
+	addCycleOption(bountyPage, "Safe Evade HP %", "BountySafeHealthPct", { 20, 35, 50, 65 }, 4)
+
+	-- Tab 4: Auto Race
+	addSection(racePage, "Race Unlock & Awakening", 1)
+	addToggle(racePage, "Auto Unlock Race V4 Steps", "AutoUnlockRaceV4", 2)
+	addCycleOption(racePage, "V4 Unlock Step", "RaceUnlockStep", {
+		"1. Sealed King & Great Tree",
+		"2. Mirage Moon Resonance",
+		"3. Temple Lever & Trial",
+	}, 3)
+	addToggle(racePage, "Race V4 Auto-Awaken (100%)", "AutoAwakenV4", 4)
+	addToggle(racePage, "Mirage & Full Moon Watcher", "WatchMirageAndMoon", 5)
+	addToggle(racePage, "Auto Tween to Mirage Peak", "AutoMirageMove", 6)
+	addToggle(racePage, "Temple of Time Trial Loop", "AutoTrial", 7)
+	addSection(racePage, "Race Evolution Remotes", 8)
+	addButton(racePage, "Check Race V2 (Alchemist)", 9, function()
+		invokeCommF("Alchemist", "1")
+		invokeCommF("Alchemist", "2")
+	end)
+	addButton(racePage, "Check Race V3 (Arowe)", 10, function()
+		invokeCommF("Wenlocktoad", "1")
+		invokeCommF("Wenlocktoad", "2")
+	end)
+	addButton(racePage, "Reroll Race (3,000 Fragments)", 11, function()
+		invokeCommF("BlackbeardReward", "Reroll", "2")
+	end)
+
+	-- Tab 5: Auto Raid
+	addSection(raidPage, "Raid Automation", 1)
+	addToggle(raidPage, "Auto Raid Farm", "AutoRaid", 2)
+	addDynamicDropdown(raidPage, "Raid Type", "SelectedRaid", function()
+		return RaidTypes
+	end, 3)
+	addToggle(raidPage, "Auto Select / Buy Chip", "AutoBuyChip", 4)
+	addButton(raidPage, "Tween to Raid Lab (Castle T3)", 5, function()
+		tweenTo(Landmarks.RaidLobbyThirdSea)
+	end)
+	addButton(raidPage, "Tween to Raid Lab (Hot/Cold T2)", 6, function()
+		tweenTo(Landmarks.RaidLobbySecondSea)
+	end)
+
+	-- Tab 6: Fruit Mastery
+	addSection(fruitMastPage, "Devil Fruit Mastery Grind", 1)
+	addToggle(fruitMastPage, "Auto Fruit Mastery", "AutoFruitMastery", 2)
+	addTextBoxRow(fruitMastPage, "Fruit Tool", "Blank = Auto Fruit", "FruitToolName", 3)
+	addCycleOption(fruitMastPage, "Target Mastery", "TargetFruitMastery", { 150, 250, 350, 500, 600 }, 4)
+	addCycleOption(fruitMastPage, "Skill Pattern", "FruitSkillPattern", { "Z-X-C-V", "Z-X-C", "Z-X-C-V-F", "Basic M1 Only" }, 5)
+
+	-- Tab 7: Sea & Boss
+	addSection(seaPage, "Boss & Sea Hunting", 1)
+	addToggle(seaPage, "Auto Hunt Boss", "AutoBoss", 2)
+	addDynamicDropdown(seaPage, "Boss Target", "SelectedBoss", getAvailableBosses, 3)
+	addToggle(seaPage, "Auto Sea Beasts & Ships", "AutoSeaEvents", 4)
+
+	-- Tab 8: Fruits & ESP
+	addSection(espPage, "Visual ESP & Sniper", 1)
+	addToggle(espPage, "Devil Fruit ESP", "FruitESP", 2, function(on)
+		if not on then ESPModule.clearAll() end
+	end)
+	addToggle(espPage, "Auto Tween Collect Fruits", "AutoCollectFruit", 3)
+	addToggle(espPage, "Player ESP", "PlayerESP", 4, function(on)
+		if not on then ESPModule.clearAll() end
+	end)
+	addToggle(espPage, "Chest ESP", "ChestESP", 5, function(on)
+		if not on then ESPModule.clearAll() end
+	end)
+	addButton(espPage, "Clear All ESP Tags", 6, function()
+		ESPModule.clearAll()
+	end)
+
+	-- Tab 9: Teleport & Shop
+	addSection(tpPage, "Quick Island Teleports", 1)
+	for i, loc in ipairs(TeleportLocations) do
+		addButton(tpPage, "Tween: " .. loc.Name, i + 1, function()
+			setStatus("Teleporting: " .. loc.Name)
+			tweenTo(loc.Pos)
+		end)
+	end
+	addSection(tpPage, "Remote Shop Actions", 20)
+	addButton(tpPage, "Roll Random Fruit (Cousin)", 21, function()
+		invokeCommF("Cousin", "Buy")
+	end)
+	addButton(tpPage, "Refund Stats (Fragments)", 22, function()
+		invokeCommF("BlackbeardReward", "Refund", "2")
+	end)
+
+	-- Tab 10: Settings
+	addSection(settingsPage, "Movement & Controls", 1)
+	addCycleOption(settingsPage, "Tween Speed", "TweenSpeed", { 175, 250, 325, 400 }, 2)
+	addToggle(settingsPage, "Use Entrance Teleports", "UseEntranceRemotes", 3)
+	addButton(settingsPage, "Stop Current Tween", 4, function()
+		cancelActiveTween()
+		setStatus("Tween stopped")
+	end)
+
+	-- Select first tab by default
+	pages["Auto Farm"].Visible = true
+	tabButtons["Auto Farm"].BackgroundColor3 = Color3.fromRGB(205, 48, 58)
+	tabButtons["Auto Farm"].TextColor3 = Color3.fromRGB(255, 255, 255)
+
+	-- Open / Close Tab + RightShift Shortcut
+	local hubVisible = true
+	local function setHubVisible(visible)
+		if not screenGui.Parent then return end
+		hubVisible = visible
+		mainFrame.Visible = visible
+		openCloseTab.Text = visible and "Close Hub [RShift]" or "Open Hub [RShift]"
+	end
+
+	openCloseTab.MouseButton1Click:Connect(function()
+		setHubVisible(not hubVisible)
+	end)
+
+	local keyConn
+	keyConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then return end
+		if input.KeyCode == config.HubToggleKey then
+			setHubVisible(not hubVisible)
+		end
+	end)
+
+	-- Minimize
+	local minimized = false
+	minBtn.MouseButton1Click:Connect(function()
+		minimized = not minimized
+		minBtn.Text = minimized and "+" or "-"
+		local targetSize = minimized and UDim2.new(0, 560, 0, 40) or UDim2.new(0, 560, 0, 375)
+		TweenService:Create(mainFrame, TweenInfo.new(0.18, Enum.EasingStyle.Quad), { Size = targetSize }):Play()
+	end)
+
+	-- Close & Full Cleanup
+	closeBtn.MouseButton1Click:Connect(function()
+		RuntimeState.Running = false
+		config.Farming = false
+		config.AutoCDK = false
+		config.AutoTTK = false
+		config.AutoBounty = false
+		config.AutoUnlockRaceV4 = false
+		config.AutoTrial = false
+		config.AutoRaid = false
+		config.AutoFruitMastery = false
+		config.AutoSeaEvents = false
+		config.AutoBoss = false
+		cancelActiveTween()
+		ESPModule.clearAll()
+		if keyConn then
+			keyConn:Disconnect()
+		end
+		screenGui:Destroy()
+	end)
+
+	-- Dragging
+	local dragging = false
+	local dragStart, startPos
+	header.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = mainFrame.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			mainFrame.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+
+	-- Live Header Status Loop
+	task.spawn(function()
+		while RuntimeState.Running and screenGui.Parent do
+			local char = player.Character
+			local meter = PlayerUtilityModule.getV4Meter(char)
+			local moonTag = MirageMoonModule.isFullMoon() and "Full Moon" or "Moon"
+			statusBanner.Text = string.format(
+				"Lv.%d | %s | V4:%d%% | %s | %s",
+				getLevel(),
+				PlayerUtilityModule.getRaceName(),
+				meter,
+				moonTag,
+				RuntimeState.StatusText
+			)
+			task.wait(0.4)
+		end
+	end)
+end
+
+-- Initialize Everything
+ESPModule.init()
+createRedzStyleHub(Config)
+
+player.CharacterAdded:Connect(function()
+	cancelActiveTween()
+	RuntimeState.ActiveQuestName = nil
+	task.wait(1)
+	PlayerUtilityModule.step()
 end)
 
-----------------------------------------------------------------------
--- LOAD NOTIFICATION
-----------------------------------------------------------------------
-redzlib:SetNotification({
-    Title = "🎷 Jazz Hub",
-    Text = "Jazz Hub Free Edition Loaded Successfully!",
-    Time = 5
-})
+-- Monitor Loop (Haki, V4, Stats, Mirage, ESP)
+task.spawn(function()
+	while RuntimeState.Running do
+		PlayerUtilityModule.step()
+		MirageMoonModule.step()
+		ESPModule.refreshPeriodic()
+		task.wait(0.6)
+	end
+end)
+
+-- Primary Action Priority Loop
+task.spawn(function()
+	while RuntimeState.Running do
+		if Config.AutoTrial then
+			EventModule.stepTrial()
+			task.wait(0.15)
+			continue
+		end
+
+		if Config.AutoRaid then
+			RaidAndFruitModule.stepRaid()
+			task.wait(0.15)
+			continue
+		end
+
+		if Config.AutoFruitMastery then
+			RaidAndFruitModule.stepFruitMastery()
+			task.wait(0.15)
+			continue
+		end
+
+		if Config.AutoUnlockRaceV4 then
+			EventModule.stepRaceUnlock()
+			task.wait(0.15)
+			continue
+		end
+
+		if Config.AutoCDK then
+			SwordQuestModule.stepCDK()
+			task.wait(0.15)
+			continue
+		end
+
+		if Config.AutoTTK then
+			SwordQuestModule.stepTTK()
+			task.wait(0.15)
+			continue
+		end
+
+		if Config.AutoBounty then
+			BountyModule.step()
+			task.wait(0.15)
+			continue
+		end
+
+		if Config.AutoSeaEvents and EventModule.stepSeaEvents() then
+			task.wait(0.15)
+			continue
+		end
+
+		if Config.AutoBoss then
+			local bossFilter = (Config.SelectedBoss and Config.SelectedBoss ~= "" and Config.SelectedBoss ~= "Any Boss")
+				and Config.SelectedBoss
+				or nil
+			local boss, bossRoot, bossHum = getNextEnemy(bossFilter, bossFilter == nil)
+			if boss and bossRoot and bossHum then
+				equipWeapon()
+				setStatus("Boss: " .. boss.Name)
+				while RuntimeState.Running and Config.AutoBoss and boss.Parent and bossHum.Health > 0 do
+					local _, myRoot = getCharacterParts()
+					if not myRoot or not bossRoot.Parent then break end
+					myRoot.CFrame = bossRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+					triggerAttack()
+					task.wait(0.1)
+				end
+				task.wait(0.15)
+				continue
+			end
+		end
+
+		if not Config.Farming then
+			setStatus("Idle")
+			task.wait(0.3)
+			continue
+		end
+
+		local _, myRoot = getCharacterParts()
+		if not myRoot then
+			setStatus("Waiting for character")
+			task.wait(0.5)
+			continue
+		end
+
+		local q = getBestQuest()
+		if RuntimeState.ActiveQuestName ~= q.QuestName then
+			setStatus("Quest: " .. q.QuestName)
+			tweenTo(q.QuestPos, function()
+				return not Config.Farming or Config.AutoTrial
+			end)
+			invokeCommF("StartQuest", q.QuestName, q.QuestIndex)
+			RuntimeState.ActiveQuestName = q.QuestName
+			task.wait(0.25)
+		end
+
+		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
+		if mob and mobRoot and mobHum then
+			equipWeapon()
+			setStatus("Fighting " .. mob.Name)
+			while RuntimeState.Running and Config.Farming and not Config.AutoTrial and mob.Parent and mobHum.Health > 0 do
+				local latestQuest = getBestQuest()
+				if latestQuest.QuestName ~= q.QuestName or latestQuest.QuestIndex ~= q.QuestIndex then
+					break
+				end
+
+				local _, currentRoot = getCharacterParts()
+				if not currentRoot or not mobRoot.Parent then
+					break
+				end
+
+				local hoverCFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+				currentRoot.CFrame = hoverCFrame
+				bringNearbyMobs(q.EnemyName, mobRoot.CFrame)
+				triggerAttack()
+				task.wait(0.1)
+			end
+		else
+			setStatus("Waiting for " .. q.EnemyName)
+			tweenTo(q.QuestPos * CFrame.new(0, 25, 0), function()
+				return not Config.Farming or Config.AutoTrial or getNextEnemy(q.EnemyName, false) ~= nil
+			end)
+		end
+
+		task.wait(0.15)
+	end
+end)
