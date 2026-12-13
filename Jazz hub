@@ -92,6 +92,7 @@ local Config = {
 
 local RuntimeState = {
 	Running = true,
+	IsRespawning = false,
 	ActiveQuestName = nil,
 	LastQuestAttemptAt = 0,
 	LastSecretAttemptAt = 0,
@@ -283,18 +284,31 @@ end
 
 local function getCharacterParts()
 	local char = player.Character
-	if not char then return nil, nil, nil end
+	if not char or not char.Parent then return nil, nil, nil end
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local root = char:FindFirstChild("HumanoidRootPart")
-	if not hum or not root or hum.Health <= 0 then
+	if not hum or not root or not root.Parent or hum.Health <= 0 then
 		return char, nil, hum
 	end
 	return char, root, hum
 end
 
+local function waitForAliveCharacter(timeoutSec)
+	local deadline = os.clock() + (timeoutSec or 10)
+	while RuntimeState.Running and os.clock() < deadline do
+		local _, root, hum = getCharacterParts()
+		if root and hum and hum.Health > 0 then
+			return true
+		end
+		task.wait(0.15)
+	end
+	local _, root, hum = getCharacterParts()
+	return (root ~= nil and hum ~= nil and hum.Health > 0)
+end
+
 local function setCharacterNoclip(enabled)
 	local char = player.Character
-	if not char then return end
+	if not char or not char.Parent then return end
 	for _, part in ipairs(char:GetDescendants()) do
 		if part:IsA("BasePart") then
 			pcall(function()
@@ -305,7 +319,7 @@ local function setCharacterNoclip(enabled)
 end
 
 local function zeroVelocity(root)
-	if not root then return end
+	if not root or not root.Parent then return end
 	pcall(function()
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.AssemblyAngularVelocity = Vector3.zero
@@ -328,8 +342,8 @@ function HitboxModule.resetAll()
 	end
 end
 
-function HitboxModule.applyToEnemies(focusMob)
-	if not Config.HitboxEnabled or not RuntimeState.Running then
+function HitboxModule.applyToEnemies()
+	if not Config.HitboxEnabled or not RuntimeState.Running or RuntimeState.IsRespawning then
 		HitboxModule.resetAll()
 		return
 	end
@@ -345,7 +359,7 @@ function HitboxModule.applyToEnemies(focusMob)
 		if mob ~= player.Character then
 			local hum = mob:FindFirstChildOfClass("Humanoid")
 			local root = mob:FindFirstChild("HumanoidRootPart")
-			if hum and root and hum.Health > 0 and root:IsA("BasePart") then
+			if hum and root and root.Parent and hum.Health > 0 and root:IsA("BasePart") then
 				if not RuntimeState.ExpandedParts[root] then
 					RuntimeState.ExpandedParts[root] = {
 						Size = root.Size,
@@ -560,21 +574,21 @@ local function tryEntranceTeleport(targetCFrame)
 end
 
 local function moveTo(targetCFrame, cancelCondition)
-	local _, root = getCharacterParts()
-	if not root then return false end
+	local _, root, hum = getCharacterParts()
+	if not root or not hum or hum.Health <= 0 then return false end
 
 	RuntimeState.CancelMoveFlag = false
 	tryEntranceTeleport(targetCFrame)
 
-	_, root = getCharacterParts()
-	if not root then return false end
+	_, root, hum = getCharacterParts()
+	if not root or not hum or hum.Health <= 0 then return false end
 
 	setCharacterNoclip(true)
 	zeroVelocity(root)
 
-	while RuntimeState.Running and not RuntimeState.CancelMoveFlag do
-		local _, curRoot = getCharacterParts()
-		if not curRoot then
+	while RuntimeState.Running and not RuntimeState.CancelMoveFlag and not RuntimeState.IsRespawning do
+		local _, curRoot, curHum = getCharacterParts()
+		if not curRoot or not curHum or curHum.Health <= 0 then
 			setCharacterNoclip(false)
 			return false
 		end
@@ -656,7 +670,7 @@ local function getNextEnemy(enemyName, bossOnly)
 	for _, mob in ipairs(enemiesFolder:GetChildren()) do
 		local hum = mob:FindFirstChildOfClass("Humanoid")
 		local root = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChildWhichIsA("BasePart")
-		if hum and root and hum.Health > 0 then
+		if hum and root and root.Parent and hum.Health > 0 then
 			local matchesName = matchesEnemyName(mob.Name, enemyName)
 			local isBoss = string.find(mob.Name, "%[Boss%]") ~= nil or hum.MaxHealth >= 25000
 			local matchesBoss = (not bossOnly or isBoss)
@@ -674,7 +688,7 @@ local function getNextEnemy(enemyName, bossOnly)
 end
 
 local function bringNearbyMobs(enemyName, mobRoot)
-	if not Config.BringMobs or not mobRoot then return end
+	if not Config.BringMobs or not mobRoot or not mobRoot.Parent then return end
 	local enemiesFolder = Workspace:FindFirstChild("Enemies")
 	if not enemiesFolder then return end
 
@@ -682,7 +696,7 @@ local function bringNearbyMobs(enemyName, mobRoot)
 		if matchesEnemyName(mob.Name, enemyName) then
 			local hum = mob:FindFirstChildOfClass("Humanoid")
 			local root = mob:FindFirstChild("HumanoidRootPart")
-			if hum and root and root ~= mobRoot and hum.Health > 0 then
+			if hum and root and root.Parent and root ~= mobRoot and hum.Health > 0 then
 				if (root.Position - mobRoot.Position).Magnitude <= 160 then
 					pcall(function()
 						root.CFrame = mobRoot.CFrame * CFrame.new(0, 0, -2)
@@ -732,26 +746,20 @@ end
 
 local function equipToolInstance(tool)
 	if not tool or not tool:IsA("Tool") then return false end
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not char then return false end
+	local char, _, hum = getCharacterParts()
+	if not char or not hum or hum.Health <= 0 then return false end
 
 	if tool.Parent == char then
 		return true
 	end
-	if hum then
-		pcall(function() hum:EquipTool(tool) end)
-		return tool.Parent == char
-	else
-		tool.Parent = char
-		return true
-	end
+	pcall(function() hum:EquipTool(tool) end)
+	return tool.Parent == char
 end
 
 local function equipSpecificTool(toolName)
-	local char = player.Character
+	local char, _, hum = getCharacterParts()
 	local backpack = player:FindFirstChild("Backpack")
-	if not char or not backpack then return false end
+	if not char or not hum or hum.Health <= 0 or not backpack then return false end
 
 	if toolName and toolName ~= "" then
 		local equipped = char:FindFirstChild(toolName)
@@ -779,9 +787,9 @@ local function equipSpecificTool(toolName)
 end
 
 local function equipByCategoryAndName(category, preferredName)
-	local char = player.Character
+	local char, _, hum = getCharacterParts()
 	local backpack = player:FindFirstChild("Backpack")
-	if not char or not backpack then return false end
+	if not char or not hum or hum.Health <= 0 or not backpack then return false end
 
 	local cleanName = string.match(preferredName or "", "^%s*(.-)%s*$")
 	local wantedCat = category or "Auto / Any"
@@ -911,8 +919,10 @@ local function triggerAttack()
 
 	HitboxModule.applyToEnemies()
 
-	local char = player.Character
-	local tool = char and char:FindFirstChildOfClass("Tool")
+	local char, _, hum = getCharacterParts()
+	if not char or not hum or hum.Health <= 0 then return end
+
+	local tool = char:FindFirstChildOfClass("Tool")
 	if not tool then
 		equipWeapon()
 		char = player.Character
@@ -968,41 +978,47 @@ local function ensureQuestActive(q)
 		return
 	end
 
-	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 4 then
+	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 3 then
 		return
 	end
 	RuntimeState.LastQuestAttemptAt = os.clock()
 
-	local _, root = getCharacterParts()
-	if root and (root.Position - q.QuestPos.Position).Magnitude > 14 then
+	local _, root, hum = getCharacterParts()
+	if not root or not hum or hum.Health <= 0 then return end
+
+	if (root.Position - q.QuestPos.Position).Magnitude > 14 then
 		setStatus("Quest: " .. q.QuestName)
 		moveTo(q.QuestPos * CFrame.new(0, 2, 3), function()
-			return not Config.Farming or Config.AutoTrial or hasAnyQuestActive()
+			local _, r, h = getCharacterParts()
+			return (not r or not h or h.Health <= 0) or not Config.Farming or Config.AutoTrial or hasAnyQuestActive()
 		end)
 	end
 
 	invokeCommF("StartQuest", q.QuestName, q.QuestIndex)
 	RuntimeState.ActiveQuestName = q.QuestName
-	task.wait(0.25)
+	task.wait(0.2)
 end
 
 local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterForBring, isFruit)
 	if not mob or not mobRoot or not mobHum then return end
+	local _, initRoot, initHum = getCharacterParts()
+	if not initRoot or not initHum or initHum.Health <= 0 then return end
+
 	setCharacterNoclip(true)
 
-	while RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
+	while RuntimeState.Running and not RuntimeState.IsRespawning and mob.Parent and mobHum.Health > 0 do
 		if stopCondition and stopCondition() then
 			break
 		end
-		local _, curRoot = getCharacterParts()
-		if not curRoot or not mobRoot.Parent then
+		local _, curRoot, curHum = getCharacterParts()
+		if not curRoot or not curHum or curHum.Health <= 0 or not mobRoot.Parent then
 			break
 		end
 
 		if not isFruit then
 			equipWeapon()
 		end
-		HitboxModule.applyToEnemies(mob)
+		HitboxModule.applyToEnemies()
 		curRoot.CFrame = getCombatHoverCFrame(mobRoot, Config.HoverHeight)
 		zeroVelocity(curRoot)
 		if enemyFilterForBring then
@@ -1102,8 +1118,8 @@ end
 
 function PlayerUtilityModule.step()
 	if not RuntimeState.Running or not isUnlocked then return end
-	local char, root = getCharacterParts()
-	if not char or not root then return end
+	local char, root, hum = getCharacterParts()
+	if not char or not root or not hum or hum.Health <= 0 then return end
 
 	if Config.AutoHaki then
 		local hasBuso = char:FindFirstChild("HasBuso") or char:GetAttribute("HasBuso")
@@ -1517,8 +1533,8 @@ function EventModule.stepSeaEvents()
 				equipWeapon()
 				setCharacterNoclip(true)
 				while Config.AutoSeaEvents and RuntimeState.Running and target.Parent and (not hum or hum.Health > 0) do
-					local _, myRoot = getCharacterParts()
-					if not myRoot or not root.Parent then break end
+					local _, myRoot, myHum = getCharacterParts()
+					if not myRoot or not myHum or myHum.Health <= 0 or not root.Parent then break end
 					HitboxModule.applyToEnemies()
 					myRoot.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 18, 0), root.Position)
 					zeroVelocity(myRoot)
@@ -2474,7 +2490,17 @@ createJazzHub = function(config)
 
 	-- Tab 1: Auto Farm
 	addSection(farmPage, "Leveling & Combat", 1)
-	addToggle(farmPage, "Auto Quest Level Farm", "Farming", 2)
+	addToggle(farmPage, "Auto Quest Level Farm", "Farming", 2, function(on)
+		RuntimeState.CancelMoveFlag = false
+		RuntimeState.LastQuestAttemptAt = 0
+		if on then
+			setStatus("Starting Auto Farm...")
+		else
+			cancelActiveMove()
+			HitboxModule.resetAll()
+			setStatus("Idle")
+		end
+	end)
 	addToggle(farmPage, "Auto Secret Level Quest", "AutoSecretQuest", 3)
 	addToggle(farmPage, "Auto Travel to Level Sea", "AutoSeaSwitch", 4)
 	addCycleOption(farmPage, "Weapon Type", "WeaponCategory", { "Auto / Any", "Fighting Style", "Sword", "Blox Fruit" }, 5)
@@ -2692,7 +2718,7 @@ createJazzHub = function(config)
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 			local delta = input.Position - dragStart
 			mainFrame.Position = UDim2.new(
 				startPos.X.Scale,
@@ -2735,13 +2761,38 @@ playExecutionAnimation(function()
 	end
 end)
 
-player.CharacterAdded:Connect(function()
-	cancelActiveMove()
-	HitboxModule.resetAll()
+player.CharacterAdded:Connect(function(newChar)
+	RuntimeState.IsRespawning = true
+	RuntimeState.CancelMoveFlag = false
 	RuntimeState.ActiveQuestName = nil
 	RuntimeState.LastQuestAttemptAt = 0
-	task.wait(1)
-	PlayerUtilityModule.step()
+	HitboxModule.resetAll()
+	if Config.Farming then
+		setStatus("Respawning...")
+	end
+
+	task.spawn(function()
+		local hum = newChar:WaitForChild("Humanoid", 8)
+		local root = newChar:WaitForChild("HumanoidRootPart", 8)
+		if hum and root then
+			hum.Died:Connect(function()
+				RuntimeState.IsRespawning = true
+				cancelActiveMove()
+				HitboxModule.resetAll()
+			end)
+			local t0 = os.clock()
+			while RuntimeState.Running and newChar.Parent == player.Character and hum.Health <= 0 and (os.clock() - t0) < 5 do
+				task.wait(0.1)
+			end
+		end
+		task.wait(0.35)
+		if newChar == player.Character then
+			RuntimeState.IsRespawning = false
+			if isUnlocked then
+				PlayerUtilityModule.step()
+			end
+		end
+	end)
 end)
 
 -- Monitor Loop (Haki, V4, Stats, Mirage, ESP)
@@ -2842,17 +2893,19 @@ task.spawn(function()
 			HitboxModule.resetAll()
 			setCharacterNoclip(false)
 			setStatus("Idle")
-			task.wait(0.3)
+			task.wait(0.25)
 			continue
 		end
 
-		local _, myRoot = getCharacterParts()
-		if not myRoot then
+		local _, myRoot, myHum = getCharacterParts()
+		if not myRoot or not myHum or myHum.Health <= 0 then
 			HitboxModule.resetAll()
-			setStatus("Waiting for character")
-			task.wait(0.5)
+			setStatus("Waiting for respawn...")
+			waitForAliveCharacter(4)
+			task.wait(0.15)
 			continue
 		end
+		RuntimeState.IsRespawning = false
 
 		local targetSea = getRecommendedSea(getLevel())
 		local currentSea = getCurrentSea()
@@ -2895,6 +2948,6 @@ task.spawn(function()
 			task.wait(0.45)
 		end
 
-		task.wait(0.1)
+		task.wait(0.08)
 	end
 end)
