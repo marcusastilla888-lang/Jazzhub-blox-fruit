@@ -92,7 +92,6 @@ local Config = {
 
 local RuntimeState = {
 	Running = true,
-	IsRespawning = false,
 	ActiveQuestName = nil,
 	LastQuestAttemptAt = 0,
 	LastSecretAttemptAt = 0,
@@ -286,24 +285,11 @@ local function getCharacterParts()
 	local char = player.Character
 	if not char or not char.Parent then return nil, nil, nil end
 	local hum = char:FindFirstChildOfClass("Humanoid")
-	local root = char:FindFirstChild("HumanoidRootPart")
+	local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChildWhichIsA("BasePart")
 	if not hum or not root or not root.Parent or hum.Health <= 0 then
 		return char, nil, hum
 	end
 	return char, root, hum
-end
-
-local function waitForAliveCharacter(timeoutSec)
-	local deadline = os.clock() + (timeoutSec or 10)
-	while RuntimeState.Running and os.clock() < deadline do
-		local _, root, hum = getCharacterParts()
-		if root and hum and hum.Health > 0 then
-			return true
-		end
-		task.wait(0.15)
-	end
-	local _, root, hum = getCharacterParts()
-	return (root ~= nil and hum ~= nil and hum.Health > 0)
 end
 
 local function setCharacterNoclip(enabled)
@@ -343,7 +329,7 @@ function HitboxModule.resetAll()
 end
 
 function HitboxModule.applyToEnemies()
-	if not Config.HitboxEnabled or not RuntimeState.Running or RuntimeState.IsRespawning then
+	if not Config.HitboxEnabled or not RuntimeState.Running then
 		HitboxModule.resetAll()
 		return
 	end
@@ -586,7 +572,7 @@ local function moveTo(targetCFrame, cancelCondition)
 	setCharacterNoclip(true)
 	zeroVelocity(root)
 
-	while RuntimeState.Running and not RuntimeState.CancelMoveFlag and not RuntimeState.IsRespawning do
+	while RuntimeState.Running and not RuntimeState.CancelMoveFlag do
 		local _, curRoot, curHum = getCharacterParts()
 		if not curRoot or not curHum or curHum.Health <= 0 then
 			setCharacterNoclip(false)
@@ -978,7 +964,7 @@ local function ensureQuestActive(q)
 		return
 	end
 
-	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 3 then
+	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 2.5 then
 		return
 	end
 	RuntimeState.LastQuestAttemptAt = os.clock()
@@ -987,7 +973,7 @@ local function ensureQuestActive(q)
 	if not root or not hum or hum.Health <= 0 then return end
 
 	if (root.Position - q.QuestPos.Position).Magnitude > 14 then
-		setStatus("Quest: " .. q.QuestName)
+		setStatus("Quest NPC: " .. q.QuestName)
 		moveTo(q.QuestPos * CFrame.new(0, 2, 3), function()
 			local _, r, h = getCharacterParts()
 			return (not r or not h or h.Health <= 0) or not Config.Farming or Config.AutoTrial or hasAnyQuestActive()
@@ -996,7 +982,7 @@ local function ensureQuestActive(q)
 
 	invokeCommF("StartQuest", q.QuestName, q.QuestIndex)
 	RuntimeState.ActiveQuestName = q.QuestName
-	task.wait(0.2)
+	task.wait(0.15)
 end
 
 local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterForBring, isFruit)
@@ -1006,7 +992,7 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 
 	setCharacterNoclip(true)
 
-	while RuntimeState.Running and not RuntimeState.IsRespawning and mob.Parent and mobHum.Health > 0 do
+	while RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
 		if stopCondition and stopCondition() then
 			break
 		end
@@ -1337,7 +1323,7 @@ function BountyModule.step()
 
 	local _, myRoot, myHum = getCharacterParts()
 	if not myRoot or not myHum then
-		task.wait(0.4)
+		task.wait(0.25)
 		return true
 	end
 
@@ -1486,7 +1472,8 @@ function EventModule.stepTrial()
 
 	local _, root = getCharacterParts()
 	if not root then
-		task.wait(0.5)
+		setStatus("Trial: Waiting for character")
+		task.wait(0.25)
 		return true
 	end
 
@@ -2494,7 +2481,7 @@ createJazzHub = function(config)
 		RuntimeState.CancelMoveFlag = false
 		RuntimeState.LastQuestAttemptAt = 0
 		if on then
-			setStatus("Starting Auto Farm...")
+			setStatus("Auto Farm ON")
 		else
 			cancelActiveMove()
 			HitboxModule.resetAll()
@@ -2761,38 +2748,18 @@ playExecutionAnimation(function()
 	end
 end)
 
-player.CharacterAdded:Connect(function(newChar)
-	RuntimeState.IsRespawning = true
+player.CharacterAdded:Connect(function()
 	RuntimeState.CancelMoveFlag = false
 	RuntimeState.ActiveQuestName = nil
 	RuntimeState.LastQuestAttemptAt = 0
 	HitboxModule.resetAll()
 	if Config.Farming then
-		setStatus("Respawning...")
+		setStatus("Respawned...")
 	end
-
-	task.spawn(function()
-		local hum = newChar:WaitForChild("Humanoid", 8)
-		local root = newChar:WaitForChild("HumanoidRootPart", 8)
-		if hum and root then
-			hum.Died:Connect(function()
-				RuntimeState.IsRespawning = true
-				cancelActiveMove()
-				HitboxModule.resetAll()
-			end)
-			local t0 = os.clock()
-			while RuntimeState.Running and newChar.Parent == player.Character and hum.Health <= 0 and (os.clock() - t0) < 5 do
-				task.wait(0.1)
-			end
-		end
-		task.wait(0.35)
-		if newChar == player.Character then
-			RuntimeState.IsRespawning = false
-			if isUnlocked then
-				PlayerUtilityModule.step()
-			end
-		end
-	end)
+	task.wait(0.4)
+	if isUnlocked then
+		PlayerUtilityModule.step()
+	end
 end)
 
 -- Monitor Loop (Haki, V4, Stats, Mirage, ESP)
@@ -2810,49 +2777,49 @@ task.spawn(function()
 	while RuntimeState.Running do
 		if not isUnlocked then
 			HitboxModule.resetAll()
-			task.wait(0.3)
+			task.wait(0.25)
 			continue
 		end
 
 		if Config.AutoTrial then
 			EventModule.stepTrial()
-			task.wait(0.12)
+			task.wait(0.1)
 			continue
 		end
 
 		if Config.AutoRaid then
 			RaidAndFruitModule.stepRaid()
-			task.wait(0.12)
+			task.wait(0.1)
 			continue
 		end
 
 		if Config.AutoFruitMastery then
 			RaidAndFruitModule.stepFruitMastery()
-			task.wait(0.12)
+			task.wait(0.1)
 			continue
 		end
 
 		if Config.AutoUnlockRaceV4 then
 			EventModule.stepRaceUnlock()
-			task.wait(0.12)
+			task.wait(0.1)
 			continue
 		end
 
 		if Config.AutoCDK then
 			SwordQuestModule.stepCDK()
-			task.wait(0.12)
+			task.wait(0.1)
 			continue
 		end
 
 		if Config.AutoTTK then
 			SwordQuestModule.stepTTK()
-			task.wait(0.12)
+			task.wait(0.1)
 			continue
 		end
 
 		if Config.AutoBounty then
 			BountyModule.step()
-			task.wait(0.12)
+			task.wait(0.1)
 			continue
 		end
 
@@ -2864,7 +2831,7 @@ task.spawn(function()
 		end
 
 		if Config.AutoSeaEvents and EventModule.stepSeaEvents() then
-			task.wait(0.12)
+			task.wait(0.1)
 			continue
 		end
 
@@ -2879,12 +2846,12 @@ task.spawn(function()
 				farmTargetLoop(boss, bossRoot, bossHum, function()
 					return not Config.AutoBoss
 				end, nil, false)
-				task.wait(0.12)
+				task.wait(0.1)
 				continue
 			else
 				HitboxModule.resetAll()
 				setStatus("Boss: Waiting for " .. (specificBoss or "boss"))
-				task.wait(0.35)
+				task.wait(0.3)
 				continue
 			end
 		end
@@ -2893,37 +2860,41 @@ task.spawn(function()
 			HitboxModule.resetAll()
 			setCharacterNoclip(false)
 			setStatus("Idle")
-			task.wait(0.25)
+			task.wait(0.2)
 			continue
 		end
 
+		setStatus("Checking character...")
 		local _, myRoot, myHum = getCharacterParts()
 		if not myRoot or not myHum or myHum.Health <= 0 then
 			HitboxModule.resetAll()
 			setStatus("Waiting for respawn...")
-			waitForAliveCharacter(4)
-			task.wait(0.15)
+			task.wait(0.2)
 			continue
 		end
-		RuntimeState.IsRespawning = false
 
+		RuntimeState.CancelMoveFlag = false
+
+		setStatus("Checking sea...")
 		local targetSea = getRecommendedSea(getLevel())
 		local currentSea = getCurrentSea()
 		if Config.AutoSeaSwitch and currentSea > 0 and currentSea < targetSea then
 			HitboxModule.resetAll()
 			tryTravelToSea(targetSea)
-			task.wait(1)
+			task.wait(0.8)
 			continue
 		end
 
 		local q = getBestQuest()
 		if tryAutoSecretQuest(q) then
-			task.wait(0.12)
+			task.wait(0.1)
 			continue
 		end
 
+		setStatus("Quest: " .. q.QuestName)
 		ensureQuestActive(q)
 
+		setStatus("Finding: " .. q.EnemyName)
 		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
 		if not mob then
 			mob, mobRoot, mobHum = getNextEnemy(nil, false)
@@ -2941,11 +2912,11 @@ task.spawn(function()
 			end, q.EnemyName, false)
 		else
 			HitboxModule.resetAll()
-			setStatus("Scanning for " .. q.EnemyName)
+			setStatus("Scanning: " .. q.EnemyName)
 			if not hasAnyQuestActive() then
 				ensureQuestActive(q)
 			end
-			task.wait(0.45)
+			task.wait(0.35)
 		end
 
 		task.wait(0.08)
