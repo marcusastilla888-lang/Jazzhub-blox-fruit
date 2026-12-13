@@ -24,13 +24,17 @@ local isUnlocked = false
 local Config = {
 	-- Tab 1: Auto Farm
 	Farming = false,
+	AutoSecretQuest = true,
 	AutoSeaSwitch = true,
 	AutoHaki = true,
 	BringMobs = true,
+	HitboxEnabled = true,
+	HitboxSize = 22, -- 14 | 22 | 30 | 40
 	AutoStats = false,
 	StatPriority = "Melee", -- Melee | Defense | Sword | Gun | Demon Fruit
+	WeaponCategory = "Auto / Any", -- Auto / Any | Fighting Style | Sword | Blox Fruit
 	PreferredWeapon = "",
-	HoverHeight = 9,
+	HoverHeight = 6,
 
 	-- Tab 2: Auto CDK / TTK
 	AutoCDK = false,
@@ -90,6 +94,8 @@ local RuntimeState = {
 	Running = true,
 	ActiveQuestName = nil,
 	LastQuestAttemptAt = 0,
+	LastSecretAttemptAt = 0,
+	LastSecretNotifyAt = 0,
 	LastAttackAt = 0,
 	CancelMoveFlag = false,
 	StatusText = "Idle",
@@ -98,6 +104,7 @@ local RuntimeState = {
 	LastChipBoughtAt = 0,
 	LastSeaTravelAt = 0,
 	ESPInstances = {},
+	ExpandedParts = {}, -- [BasePart] = { Size = Vector3, CanCollide = boolean, Massless = boolean }
 }
 
 -- Anti-AFK
@@ -305,6 +312,65 @@ local function zeroVelocity(root)
 	end)
 end
 
+-- Hitbox Module (Redz-style Punch / Combat Hitbox)
+local HitboxModule = {}
+
+function HitboxModule.resetAll()
+	for part, saved in pairs(RuntimeState.ExpandedParts) do
+		if part and part.Parent then
+			pcall(function()
+				part.Size = saved.Size
+				part.CanCollide = saved.CanCollide
+				part.Massless = saved.Massless
+			end)
+		end
+		RuntimeState.ExpandedParts[part] = nil
+	end
+end
+
+function HitboxModule.applyToEnemies(focusMob)
+	if not Config.HitboxEnabled or not RuntimeState.Running then
+		HitboxModule.resetAll()
+		return
+	end
+
+	local enemiesFolder = Workspace:FindFirstChild("Enemies")
+	if not enemiesFolder then return end
+
+	local sizeVal = math.clamp(tonumber(Config.HitboxSize) or 22, 6, 65)
+	local targetSize = Vector3.new(sizeVal, sizeVal, sizeVal)
+	local activeSet = {}
+
+	for _, mob in ipairs(enemiesFolder:GetChildren()) do
+		if mob ~= player.Character then
+			local hum = mob:FindFirstChildOfClass("Humanoid")
+			local root = mob:FindFirstChild("HumanoidRootPart")
+			if hum and root and hum.Health > 0 and root:IsA("BasePart") then
+				if not RuntimeState.ExpandedParts[root] then
+					RuntimeState.ExpandedParts[root] = {
+						Size = root.Size,
+						CanCollide = root.CanCollide,
+						Massless = root.Massless,
+					}
+				end
+				activeSet[root] = true
+				pcall(function()
+					root.Size = targetSize
+					root.CanCollide = false
+					root.Massless = true
+				end)
+			end
+		end
+	end
+
+	for part in pairs(RuntimeState.ExpandedParts) do
+		if not activeSet[part] then
+			HitboxModule.resetAll()
+			break
+		end
+	end
+end
+
 local function getCommF()
 	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
 	local commF = remotes and remotes:FindFirstChild("CommF_")
@@ -402,6 +468,69 @@ local function hasAnyQuestActive()
 		end
 	end
 	return false
+end
+
+-- Secret Level Quest Detection & Automation
+local function getSecretQuestInfo()
+	local gui = player:FindFirstChild("PlayerGui")
+	if not gui then return false, nil end
+
+	local bannerDetected = false
+	local activeSecretText = nil
+
+	for _, desc in ipairs(gui:GetDescendants()) do
+		if desc:IsA("TextLabel") and desc.Visible then
+			local raw = desc.Text or ""
+			local lower = string.lower(raw)
+			if string.find(lower, "secret level", 1, true) or string.find(lower, "secret quest", 1, true) or string.find(lower, "hidden quest", 1, true) then
+				bannerDetected = true
+				if string.find(lower, "defeat", 1, true) or string.find(lower, "/", 1, true) or string.find(lower, "quest", 1, true) then
+					activeSecretText = raw
+				end
+			end
+		end
+	end
+
+	return bannerDetected or (activeSecretText ~= nil), activeSecretText
+end
+
+local function findSecretTarget()
+	local _, myRoot = getCharacterParts()
+	if not myRoot then return nil, nil, nil end
+
+	local bestPart = nil
+	local bestPromptOrClick = nil
+	local bestDist = math.huge
+
+	for _, container in ipairs({ Workspace:FindFirstChild("NPCs"), Workspace:FindFirstChild("Map"), Workspace }) do
+		if container then
+			for _, desc in ipairs(container:GetDescendants()) do
+				if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
+					local parent = desc.Parent
+					local anc = desc:FindFirstAncestorWhichIsA("Model") or parent
+					local nameCheck = string.lower((anc and anc.Name or "") .. " " .. (parent and parent.Name or "") .. " " .. (desc.ObjectText or "") .. " " .. (desc.ActionText or ""))
+					if string.find(nameCheck, "secret", 1, true) or string.find(nameCheck, "hidden", 1, true) or string.find(nameCheck, "mystery", 1, true) then
+						local part = nil
+						if parent and parent:IsA("BasePart") then
+							part = parent
+						elseif anc and anc:IsA("Model") then
+							part = anc:FindFirstChild("HumanoidRootPart") or anc.PrimaryPart or anc:FindFirstChildWhichIsA("BasePart")
+						end
+						if part then
+							local dist = (myRoot.Position - part.Position).Magnitude
+							if dist < bestDist then
+								bestDist = dist
+								bestPart = part
+								bestPromptOrClick = desc
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return bestPart, bestPromptOrClick, bestDist
 end
 
 local function cancelActiveMove()
@@ -567,15 +696,61 @@ local function bringNearbyMobs(enemyName, mobRoot)
 end
 
 local function getCombatHoverCFrame(mobRoot, heightOffset)
-	local h = math.clamp(heightOffset or Config.HoverHeight or 9, 6, 16)
-	local hoverPos = mobRoot.Position + Vector3.new(0, h, 0)
+	local h = math.clamp(heightOffset or Config.HoverHeight or 6, 4, 15)
+	local hoverPos = mobRoot.Position + Vector3.new(0, h, 2)
 	return CFrame.lookAt(hoverPos, mobRoot.Position)
+end
+
+-- Weapon Category & Tool Selection
+local KnownFightingStyles = {
+	"combat", "black leg", "electro", "fishman karate", "dragon claw",
+	"superhuman", "death step", "sharkman karate", "electric claw",
+	"dragon talon", "godhuman", "sanguine art",
+}
+
+local function getToolCategory(tool)
+	if not tool or not tool:IsA("Tool") then return "Other" end
+	local tip = string.lower(tool.ToolTip or "")
+	local name = string.lower(tool.Name or "")
+
+	if tip == "blox fruit" or string.find(tip, "fruit") or string.find(name, "fruit") then
+		return "Blox Fruit"
+	end
+	if tip == "sword" or string.find(tip, "sword") or string.find(name, "katana") or string.find(name, "cutlass") or string.find(name, "blade") or string.find(name, " saber") or name == "saber" then
+		return "Sword"
+	end
+	if tip == "melee" or tip == "fighting style" or string.find(tip, "fight") then
+		return "Fighting Style"
+	end
+	for _, fs in ipairs(KnownFightingStyles) do
+		if string.find(name, fs, 1, true) then
+			return "Fighting Style"
+		end
+	end
+	return "Other"
+end
+
+local function equipToolInstance(tool)
+	if not tool or not tool:IsA("Tool") then return false end
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char then return false end
+
+	if tool.Parent == char then
+		return true
+	end
+	if hum then
+		pcall(function() hum:EquipTool(tool) end)
+		return tool.Parent == char
+	else
+		tool.Parent = char
+		return true
+	end
 end
 
 local function equipSpecificTool(toolName)
 	local char = player.Character
 	local backpack = player:FindFirstChild("Backpack")
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not char or not backpack then return false end
 
 	if toolName and toolName ~= "" then
@@ -585,40 +760,88 @@ local function equipSpecificTool(toolName)
 		end
 		for _, item in ipairs(backpack:GetChildren()) do
 			if item:IsA("Tool") and string.find(string.lower(item.Name), string.lower(toolName), 1, true) then
-				if hum then
-					pcall(function() hum:EquipTool(item) end)
-				else
-					item.Parent = char
-				end
-				return true
+				return equipToolInstance(item)
 			end
 		end
 		return false
 	end
 
-	if char:FindFirstChildOfClass("Tool") then
+	local current = char:FindFirstChildOfClass("Tool")
+	if current then
+		return true
+	end
+	for _, item in ipairs(backpack:GetChildren()) do
+		if item:IsA("Tool") then
+			return equipToolInstance(item)
+		end
+	end
+	return false
+end
+
+local function equipByCategoryAndName(category, preferredName)
+	local char = player.Character
+	local backpack = player:FindFirstChild("Backpack")
+	if not char or not backpack then return false end
+
+	local cleanName = string.match(preferredName or "", "^%s*(.-)%s*$")
+	local wantedCat = category or "Auto / Any"
+
+	local function matchesFilter(item)
+		if not item:IsA("Tool") then return false end
+		if wantedCat ~= "Auto / Any" and getToolCategory(item) ~= wantedCat then
+			return false
+		end
+		if cleanName ~= "" and not string.find(string.lower(item.Name), string.lower(cleanName), 1, true) then
+			return false
+		end
 		return true
 	end
 
+	for _, item in ipairs(char:GetChildren()) do
+		if matchesFilter(item) then
+			return true
+		end
+	end
+
+	for _, item in ipairs(backpack:GetChildren()) do
+		if matchesFilter(item) then
+			return equipToolInstance(item)
+		end
+	end
+
+	if cleanName ~= "" then
+		for _, container in ipairs({ char, backpack }) do
+			for _, item in ipairs(container:GetChildren()) do
+				if item:IsA("Tool") and string.find(string.lower(item.Name), string.lower(cleanName), 1, true) then
+					return equipToolInstance(item)
+				end
+			end
+		end
+	end
+
+	if wantedCat ~= "Auto / Any" then
+		for _, container in ipairs({ char, backpack }) do
+			for _, item in ipairs(container:GetChildren()) do
+				if item:IsA("Tool") and getToolCategory(item) == wantedCat then
+					return equipToolInstance(item)
+				end
+			end
+		end
+	end
+
+	if char:FindFirstChildOfClass("Tool") then
+		return true
+	end
 	for _, item in ipairs(backpack:GetChildren()) do
 		if item:IsA("Tool") then
-			if hum then
-				pcall(function() hum:EquipTool(item) end)
-			else
-				item.Parent = char
-			end
-			return true
+			return equipToolInstance(item)
 		end
 	end
 	return false
 end
 
 local function equipWeapon()
-	local wanted = string.match(Config.PreferredWeapon or "", "^%s*(.-)%s*$")
-	if wanted ~= "" and equipSpecificTool(wanted) then
-		return
-	end
-	equipSpecificTool("")
+	equipByCategoryAndName(Config.WeaponCategory, Config.PreferredWeapon)
 end
 
 local function hasToolInInventory(toolName)
@@ -662,11 +885,7 @@ local function findFruitTool()
 	for _, container in ipairs({ char, backpack }) do
 		if container then
 			for _, item in ipairs(container:GetChildren()) do
-				if item:IsA("Tool") and (
-					item.ToolTip == "Blox Fruit"
-					or string.find(string.lower(item.ToolTip or ""), "fruit")
-					or string.find(string.lower(item.Name), "fruit")
-				) then
+				if item:IsA("Tool") and getToolCategory(item) == "Blox Fruit" then
 					return item
 				end
 			end
@@ -683,11 +902,14 @@ local function pressKey(keyCode)
 	end)
 end
 
+-- Auto Click / Punch (Mobile + PC compatible)
 local function triggerAttack()
-	if (os.clock() - RuntimeState.LastAttackAt) < 0.08 then
+	if (os.clock() - RuntimeState.LastAttackAt) < 0.085 then
 		return
 	end
 	RuntimeState.LastAttackAt = os.clock()
+
+	HitboxModule.applyToEnemies()
 
 	local char = player.Character
 	local tool = char and char:FindFirstChildOfClass("Tool")
@@ -703,9 +925,19 @@ local function triggerAttack()
 		end
 	end)
 
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	local clickPos = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+
+	pcall(function()
+		VirtualInputManager:SendMouseButtonEvent(clickPos.X, clickPos.Y, 0, true, game, 1)
+		task.wait(0.025)
+		VirtualInputManager:SendMouseButtonEvent(clickPos.X, clickPos.Y, 0, false, game, 1)
+	end)
+
 	pcall(function()
 		VirtualUser:CaptureController()
-		VirtualUser:ClickButton1(Vector2.new(1280, 672))
+		VirtualUser:ClickButton1(clickPos)
 	end)
 end
 
@@ -770,6 +1002,7 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 		if not isFruit then
 			equipWeapon()
 		end
+		HitboxModule.applyToEnemies(mob)
 		curRoot.CFrame = getCombatHoverCFrame(mobRoot, Config.HoverHeight)
 		zeroVelocity(curRoot)
 		if enemyFilterForBring then
@@ -784,6 +1017,57 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 	end
 
 	setCharacterNoclip(false)
+	HitboxModule.resetAll()
+end
+
+local function tryAutoSecretQuest(fallbackQuest)
+	if not Config.AutoSecretQuest then return false end
+
+	local hasSecret, secretText = getSecretQuestInfo()
+	local targetPart, promptOrClick = findSecretTarget()
+
+	if not hasSecret and not targetPart then
+		return false
+	end
+
+	if (os.clock() - RuntimeState.LastSecretNotifyAt) > 15 then
+		RuntimeState.LastSecretNotifyAt = os.clock()
+		notify("Secret Level Quest", secretText or "Secret level objective detected.")
+	end
+
+	if secretText and (string.find(string.lower(secretText), "defeat", 1, true) or string.find(string.lower(secretText), "/", 1, true)) then
+		local mob, mobRoot, mobHum = getNextEnemy(fallbackQuest and fallbackQuest.EnemyName or nil, false) or getNextEnemy(nil, false)
+		if mob and mobRoot and mobHum then
+			setStatus("Secret Quest Fight: " .. mob.Name)
+			farmTargetLoop(mob, mobRoot, mobHum, function()
+				return not Config.Farming or not Config.AutoSecretQuest
+			end, nil, false)
+			return true
+		end
+	end
+
+	if targetPart and (os.clock() - RuntimeState.LastSecretAttemptAt) >= 4 then
+		RuntimeState.LastSecretAttemptAt = os.clock()
+		setStatus("Secret Quest: " .. (targetPart.Parent and targetPart.Parent.Name or targetPart.Name))
+		moveTo(targetPart.CFrame * CFrame.new(0, 2, 3), function()
+			return not Config.Farming or not Config.AutoSecretQuest or not targetPart.Parent
+		end)
+
+		if promptOrClick then
+			if promptOrClick:IsA("ProximityPrompt") then
+				pcall(function() fireproximityprompt(promptOrClick) end)
+				pressKey(Enum.KeyCode.E)
+			elseif promptOrClick:IsA("ClickDetector") then
+				pcall(function() fireclickdetector(promptOrClick) end)
+			end
+		end
+		invokeCommF("StartSecretQuest")
+		invokeCommF("SecretQuest", "Start")
+		task.wait(0.35)
+		return true
+	end
+
+	return false
 end
 
 -- Module 1: Awakening, Haki & Auto Stats
@@ -1126,7 +1410,7 @@ function RaidAndFruitModule.stepFruitMastery()
 		return true
 	end
 
-	equipSpecificTool(fruitTool.Name)
+	equipToolInstance(fruitTool)
 	local q = getBestQuest()
 	local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false) or getNextEnemy(nil, false)
 	if mob and mobRoot and mobHum then
@@ -1235,12 +1519,14 @@ function EventModule.stepSeaEvents()
 				while Config.AutoSeaEvents and RuntimeState.Running and target.Parent and (not hum or hum.Health > 0) do
 					local _, myRoot = getCharacterParts()
 					if not myRoot or not root.Parent then break end
+					HitboxModule.applyToEnemies()
 					myRoot.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 18, 0), root.Position)
 					zeroVelocity(myRoot)
 					triggerAttack()
 					task.wait(0.1)
 				end
 				setCharacterNoclip(false)
+				HitboxModule.resetAll()
 				return true
 			end
 		end
@@ -1568,6 +1854,7 @@ local function lockHub()
 	Config.AutoSeaEvents = false
 	Config.AutoBoss = false
 	cancelActiveMove()
+	HitboxModule.resetAll()
 	ESPModule.clearAll()
 	setStatus("Locked")
 	loadKeyUI()
@@ -1635,6 +1922,7 @@ loadKeyUI = function()
 	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 	closeBtn.MouseButton1Click:Connect(function()
 		RuntimeState.Running = false
+		HitboxModule.resetAll()
 		screenGui:Destroy()
 	end)
 
@@ -1718,7 +2006,7 @@ loadKeyUI = function()
 	local dragging = false
 	local dragStart, startPos
 	header.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
 			dragging = true
 			dragStart = input.Position
 			startPos = keyFrame.Position
@@ -2057,7 +2345,7 @@ createJazzHub = function(config)
 		end)
 	end
 
-	local function addCycleOption(page, labelPrefix, configKey, options, order)
+	local function addCycleOption(page, labelPrefix, configKey, options, order, onChanged)
 		local btn = Instance.new("TextButton")
 		btn.LayoutOrder = order
 		btn.Size = UDim2.new(1, -4, 0, 30)
@@ -2081,6 +2369,9 @@ createJazzHub = function(config)
 			idx = (idx % #options) + 1
 			config[configKey] = options[idx]
 			btn.Text = labelPrefix .. ": " .. tostring(config[configKey])
+			if onChanged then
+				onChanged(config[configKey])
+			end
 		end)
 	end
 
@@ -2184,14 +2475,26 @@ createJazzHub = function(config)
 	-- Tab 1: Auto Farm
 	addSection(farmPage, "Leveling & Combat", 1)
 	addToggle(farmPage, "Auto Quest Level Farm", "Farming", 2)
-	addToggle(farmPage, "Auto Travel to Level Sea", "AutoSeaSwitch", 3)
-	addTextBoxRow(farmPage, "Weapon Name", "Blank = Auto Tool", "PreferredWeapon", 4)
-	addToggle(farmPage, "Bring Nearby Mobs", "BringMobs", 5)
-	addToggle(farmPage, "Auto Aura (Buso) & Ken", "AutoHaki", 6)
-	addCycleOption(farmPage, "Combat Hover Height", "HoverHeight", { 7, 9, 12, 15 }, 7)
-	addSection(farmPage, "Stats Allocation", 8)
-	addToggle(farmPage, "Auto Spend Stat Points", "AutoStats", 9)
-	addCycleOption(farmPage, "Stat Priority", "StatPriority", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 10)
+	addToggle(farmPage, "Auto Secret Level Quest", "AutoSecretQuest", 3)
+	addToggle(farmPage, "Auto Travel to Level Sea", "AutoSeaSwitch", 4)
+	addCycleOption(farmPage, "Weapon Type", "WeaponCategory", { "Auto / Any", "Fighting Style", "Sword", "Blox Fruit" }, 5)
+	addTextBoxRow(farmPage, "Weapon Name", "Blank = Auto in Type", "PreferredWeapon", 6)
+	addToggle(farmPage, "Bring Nearby Mobs", "BringMobs", 7)
+	addToggle(farmPage, "Punch / Combat Hitbox", "HitboxEnabled", 8, function(on)
+		if not on then
+			HitboxModule.resetAll()
+		end
+	end)
+	addCycleOption(farmPage, "Hitbox Size", "HitboxSize", { 14, 22, 30, 40 }, 9, function()
+		if config.HitboxEnabled then
+			HitboxModule.applyToEnemies()
+		end
+	end)
+	addToggle(farmPage, "Auto Aura (Buso) & Ken", "AutoHaki", 10)
+	addCycleOption(farmPage, "Combat Hover Height", "HoverHeight", { 5, 6, 9, 12 }, 11)
+	addSection(farmPage, "Stats Allocation", 12)
+	addToggle(farmPage, "Auto Spend Stat Points", "AutoStats", 13)
+	addCycleOption(farmPage, "Stat Priority", "StatPriority", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 14)
 
 	-- Tab 2: Auto CDK / TTK
 	addSection(itemsPage, "Cursed Dual Katana (CDK)", 1)
@@ -2370,6 +2673,7 @@ createJazzHub = function(config)
 		config.AutoSeaEvents = false
 		config.AutoBoss = false
 		cancelActiveMove()
+		HitboxModule.resetAll()
 		ESPModule.clearAll()
 		if keyConn then
 			keyConn:Disconnect()
@@ -2388,7 +2692,7 @@ createJazzHub = function(config)
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
 			local delta = input.Position - dragStart
 			mainFrame.Position = UDim2.new(
 				startPos.X.Scale,
@@ -2433,6 +2737,7 @@ end)
 
 player.CharacterAdded:Connect(function()
 	cancelActiveMove()
+	HitboxModule.resetAll()
 	RuntimeState.ActiveQuestName = nil
 	RuntimeState.LastQuestAttemptAt = 0
 	task.wait(1)
@@ -2453,6 +2758,7 @@ end)
 task.spawn(function()
 	while RuntimeState.Running do
 		if not isUnlocked then
+			HitboxModule.resetAll()
 			task.wait(0.3)
 			continue
 		end
@@ -2500,6 +2806,7 @@ task.spawn(function()
 		end
 
 		if Config.AutoChest then
+			HitboxModule.resetAll()
 			ESPModule.stepAutoChest()
 			task.wait(0.1)
 			continue
@@ -2524,6 +2831,7 @@ task.spawn(function()
 				task.wait(0.12)
 				continue
 			else
+				HitboxModule.resetAll()
 				setStatus("Boss: Waiting for " .. (specificBoss or "boss"))
 				task.wait(0.35)
 				continue
@@ -2531,6 +2839,7 @@ task.spawn(function()
 		end
 
 		if not Config.Farming then
+			HitboxModule.resetAll()
 			setCharacterNoclip(false)
 			setStatus("Idle")
 			task.wait(0.3)
@@ -2539,6 +2848,7 @@ task.spawn(function()
 
 		local _, myRoot = getCharacterParts()
 		if not myRoot then
+			HitboxModule.resetAll()
 			setStatus("Waiting for character")
 			task.wait(0.5)
 			continue
@@ -2547,12 +2857,18 @@ task.spawn(function()
 		local targetSea = getRecommendedSea(getLevel())
 		local currentSea = getCurrentSea()
 		if Config.AutoSeaSwitch and currentSea > 0 and currentSea < targetSea then
+			HitboxModule.resetAll()
 			tryTravelToSea(targetSea)
 			task.wait(1)
 			continue
 		end
 
 		local q = getBestQuest()
+		if tryAutoSecretQuest(q) then
+			task.wait(0.12)
+			continue
+		end
+
 		ensureQuestActive(q)
 
 		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
@@ -2571,6 +2887,7 @@ task.spawn(function()
 					or latestQuest.QuestIndex ~= q.QuestIndex
 			end, q.EnemyName, false)
 		else
+			HitboxModule.resetAll()
 			setStatus("Scanning for " .. q.EnemyName)
 			if not hasAnyQuestActive() then
 				ensureQuestActive(q)
