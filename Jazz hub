@@ -29,7 +29,7 @@ local Config = {
 	AutoStats = false,
 	StatPriority = "Melee", -- Melee | Defense | Sword | Gun | Demon Fruit
 	PreferredWeapon = "",
-	HoverHeight = 8,
+	HoverHeight = 14,
 
 	-- Tab 2: Auto CDK / TTK
 	AutoCDK = false,
@@ -63,7 +63,7 @@ local Config = {
 	TargetFruitMastery = 350,
 	FruitSkillPattern = "Z-X-C-V", -- Z-X-C-V | Z-X-C | Z-X-C-V-F | Basic M1 Only
 
-	-- Tab 7: Sea & Bosses
+	-- Tab 7: Sea & Boss
 	AutoBoss = false,
 	SelectedBoss = "Any Boss",
 	AutoSeaEvents = false,
@@ -88,6 +88,8 @@ local Config = {
 local RuntimeState = {
 	Running = true,
 	ActiveQuestName = nil,
+	LastQuestAttemptAt = 0,
+	LastAttackAt = 0,
 	ActiveTween = nil,
 	StatusText = "Idle",
 	LastMoonActive = false,
@@ -446,6 +448,21 @@ local function tweenTo(targetCFrame, cancelCondition)
 	return completed
 end
 
+local function matchesEnemyName(mobName, targetName)
+	if not targetName or targetName == "" or targetName == "Any Boss" then
+		return true
+	end
+	if mobName == targetName then
+		return true
+	end
+	local cleanMob = string.lower(string.gsub(mobName, "%s*%[.-%]%s*$", ""))
+	local cleanTarget = string.lower(string.gsub(targetName, "%s*%[.-%]%s*$", ""))
+	if cleanMob == cleanTarget then
+		return true
+	end
+	return string.find(string.lower(mobName), string.lower(targetName), 1, true) ~= nil
+end
+
 local function getAvailableBosses()
 	local seen = { ["Any Boss"] = true }
 	local list = { "Any Boss" }
@@ -484,7 +501,7 @@ local function getNextEnemy(enemyName, bossOnly)
 		local hum = mob:FindFirstChildOfClass("Humanoid")
 		local root = mob:FindFirstChild("HumanoidRootPart")
 		if hum and root and hum.Health > 0 then
-			local matchesName = (not enemyName or mob.Name == enemyName)
+			local matchesName = matchesEnemyName(mob.Name, enemyName)
 			local isBoss = string.find(mob.Name, "%[Boss%]") ~= nil or hum.MaxHealth >= 25000
 			local matchesBoss = (not bossOnly or isBoss)
 			if matchesName and matchesBoss then
@@ -506,22 +523,31 @@ local function bringNearbyMobs(enemyName, centerCFrame)
 	if not enemiesFolder then return end
 
 	for _, mob in ipairs(enemiesFolder:GetChildren()) do
-		if not enemyName or mob.Name == enemyName then
+		if matchesEnemyName(mob.Name, enemyName) then
 			local hum = mob:FindFirstChildOfClass("Humanoid")
 			local root = mob:FindFirstChild("HumanoidRootPart")
 			if hum and root and hum.Health > 0 then
 				if (root.Position - centerCFrame.Position).Magnitude <= 220 then
-					root.CFrame = centerCFrame
-					root.CanCollide = false
+					pcall(function()
+						root.CFrame = centerCFrame * CFrame.new(0, -Config.HoverHeight, 0)
+						root.CanCollide = false
+					end)
 				end
 			end
 		end
 	end
 end
 
+local function getHighHoverCFrame(mobRoot, heightOffset)
+	local h = math.max(heightOffset or Config.HoverHeight or 14, 10)
+	local hoverPos = mobRoot.Position + Vector3.new(0, h, 0)
+	return CFrame.lookAt(hoverPos, mobRoot.Position)
+end
+
 local function equipSpecificTool(toolName)
 	local char = player.Character
 	local backpack = player:FindFirstChild("Backpack")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not char or not backpack then return false end
 
 	if toolName and toolName ~= "" then
@@ -529,10 +555,15 @@ local function equipSpecificTool(toolName)
 		if equipped and equipped:IsA("Tool") then
 			return true
 		end
-		local desired = backpack:FindFirstChild(toolName)
-		if desired and desired:IsA("Tool") then
-			desired.Parent = char
-			return true
+		for _, item in ipairs(backpack:GetChildren()) do
+			if item:IsA("Tool") and string.find(string.lower(item.Name), string.lower(toolName), 1, true) then
+				if hum then
+					pcall(function() hum:EquipTool(item) end)
+				else
+					item.Parent = char
+				end
+				return true
+			end
 		end
 		return false
 	end
@@ -541,10 +572,15 @@ local function equipSpecificTool(toolName)
 		return true
 	end
 
-	local tool = backpack:FindFirstChildOfClass("Tool")
-	if tool then
-		tool.Parent = char
-		return true
+	for _, item in ipairs(backpack:GetChildren()) do
+		if item:IsA("Tool") then
+			if hum then
+				pcall(function() hum:EquipTool(item) end)
+			else
+				item.Parent = char
+			end
+			return true
+		end
 	end
 	return false
 end
@@ -584,14 +620,25 @@ local function findFruitTool()
 	local backpack = player:FindFirstChild("Backpack")
 
 	if wanted ~= "" then
-		if char and char:FindFirstChild(wanted) then return char:FindFirstChild(wanted) end
-		if backpack and backpack:FindFirstChild(wanted) then return backpack:FindFirstChild(wanted) end
+		for _, container in ipairs({ char, backpack }) do
+			if container then
+				for _, item in ipairs(container:GetChildren()) do
+					if item:IsA("Tool") and string.find(string.lower(item.Name), string.lower(wanted), 1, true) then
+						return item
+					end
+				end
+			end
+		end
 	end
 
 	for _, container in ipairs({ char, backpack }) do
 		if container then
 			for _, item in ipairs(container:GetChildren()) do
-				if item:IsA("Tool") and (item.ToolTip == "Blox Fruit" or string.find(string.lower(item.Name), "fruit")) then
+				if item:IsA("Tool") and (
+					item.ToolTip == "Blox Fruit"
+					or string.find(string.lower(item.ToolTip or ""), "fruit")
+					or string.find(string.lower(item.Name), "fruit")
+				) then
 					return item
 				end
 			end
@@ -603,17 +650,34 @@ end
 local function pressKey(keyCode)
 	pcall(function()
 		VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
-		task.wait(0.05)
+		task.wait(0.04)
 		VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
 	end)
 end
 
 local function triggerAttack()
+	if (os.clock() - RuntimeState.LastAttackAt) < 0.06 then
+		return
+	end
+	RuntimeState.LastAttackAt = os.clock()
+
+	local char = player.Character
+	local tool = char and char:FindFirstChildOfClass("Tool")
+	if not tool then
+		equipWeapon()
+		char = player.Character
+		tool = char and char:FindFirstChildOfClass("Tool")
+	end
+
+	pcall(function()
+		if tool and tool:IsA("Tool") then
+			tool:Activate()
+		end
+	end)
+
 	pcall(function()
 		VirtualUser:CaptureController()
-		VirtualUser:Button1Down(Vector2.new(1280, 672))
-		task.wait(0.03)
-		VirtualUser:Button1Up(Vector2.new(1280, 672))
+		VirtualUser:ClickButton1(Vector2.new(1280, 672))
 	end)
 end
 
@@ -632,9 +696,38 @@ local function castFruitSkills(patternName)
 		local kc = keyMap[token]
 		if kc then
 			pressKey(kc)
-			task.wait(0.06)
+			task.wait(0.05)
 		end
 	end
+end
+
+local function ensureQuestActive(q)
+	if not q then return end
+	local gui = player:FindFirstChild("PlayerGui")
+	local mainGui = gui and gui:FindFirstChild("Main")
+	local questFrame = mainGui and mainGui:FindFirstChild("Quest")
+	local isQuestVisible = questFrame and questFrame.Visible
+
+	if isQuestVisible and RuntimeState.ActiveQuestName == q.QuestName then
+		return
+	end
+
+	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 2.5 then
+		return
+	end
+	RuntimeState.LastQuestAttemptAt = os.clock()
+
+	local _, root = getCharacterParts()
+	if root and (root.Position - q.QuestPos.Position).Magnitude > 14 then
+		setStatus("Quest: " .. q.QuestName)
+		tweenTo(q.QuestPos, function()
+			return not Config.Farming or Config.AutoTrial
+		end)
+	end
+
+	invokeCommF("StartQuest", q.QuestName, q.QuestIndex)
+	RuntimeState.ActiveQuestName = q.QuestName
+	task.wait(0.2)
 end
 
 -- Module 1: Awakening, Haki & Auto Stats
@@ -789,12 +882,15 @@ function SwordQuestModule.stepCDK()
 			while Config.AutoCDK and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
 				local _, myRoot = getCharacterParts()
 				if not myRoot or not mobRoot.Parent then break end
-				myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+				equipSpecificTool(targetSword)
+				myRoot.CFrame = getHighHoverCFrame(mobRoot, Config.HoverHeight)
 				triggerAttack()
-				task.wait(0.1)
+				task.wait(0.08)
 			end
 		else
-			tweenTo(q.QuestPos * CFrame.new(0, 20, 0))
+			tweenTo(q.QuestPos * CFrame.new(0, 20, 0), function()
+				return not Config.AutoCDK
+			end)
 		end
 		return true
 	end
@@ -806,9 +902,10 @@ function SwordQuestModule.stepCDK()
 		while Config.AutoCDK and RuntimeState.Running and skel.Parent and skelHum.Health > 0 do
 			local _, myRoot = getCharacterParts()
 			if not myRoot or not skelRoot.Parent then break end
-			myRoot.CFrame = skelRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+			equipSpecificTool("Yama")
+			myRoot.CFrame = getHighHoverCFrame(skelRoot, Config.HoverHeight)
 			triggerAttack()
-			task.wait(0.1)
+			task.wait(0.08)
 		end
 		return true
 	end
@@ -846,12 +943,15 @@ function SwordQuestModule.stepTTK()
 				while Config.AutoTTK and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
 					local _, myRoot = getCharacterParts()
 					if not myRoot or not mobRoot.Parent then break end
-					myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+					equipSpecificTool(swordName)
+					myRoot.CFrame = getHighHoverCFrame(mobRoot, Config.HoverHeight)
 					triggerAttack()
-					task.wait(0.1)
+					task.wait(0.08)
 				end
 			else
-				tweenTo(q.QuestPos * CFrame.new(0, 20, 0))
+				tweenTo(q.QuestPos * CFrame.new(0, 20, 0), function()
+					return not Config.AutoTTK
+				end)
 			end
 			return true
 		end
@@ -956,10 +1056,10 @@ function RaidAndFruitModule.stepRaid()
 		while Config.AutoRaid and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
 			local _, myRoot = getCharacterParts()
 			if not myRoot or not mobRoot.Parent then break end
-			myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+			myRoot.CFrame = getHighHoverCFrame(mobRoot, Config.HoverHeight)
 			bringNearbyMobs(nil, mobRoot.CFrame)
 			triggerAttack()
-			task.wait(0.1)
+			task.wait(0.08)
 		end
 	else
 		setStatus("Raid (" .. Config.SelectedRaid .. "): Next island / waiting")
@@ -994,10 +1094,11 @@ function RaidAndFruitModule.stepFruitMastery()
 		while Config.AutoFruitMastery and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
 			local _, myRoot = getCharacterParts()
 			if not myRoot or not mobRoot.Parent then break end
-			myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+			equipSpecificTool(fruitTool.Name)
+			myRoot.CFrame = getHighHoverCFrame(mobRoot, Config.HoverHeight)
 			bringNearbyMobs(q.EnemyName, mobRoot.CFrame)
 			castFruitSkills(Config.FruitSkillPattern)
-			task.wait(0.12)
+			task.wait(0.1)
 		end
 	else
 		setStatus("Fruit Mastery: Moving to quest zone")
@@ -1075,9 +1176,9 @@ function EventModule.stepTrial()
 		while Config.AutoTrial and RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
 			local _, myRoot = getCharacterParts()
 			if not myRoot or not mobRoot.Parent then break end
-			myRoot.CFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+			myRoot.CFrame = getHighHoverCFrame(mobRoot, Config.HoverHeight)
 			triggerAttack()
-			task.wait(0.1)
+			task.wait(0.08)
 		end
 	else
 		setStatus("Trial: Waiting for targets")
@@ -1093,18 +1194,19 @@ function EventModule.stepSeaEvents()
 	if not seaFolder then return false end
 
 	for _, target in ipairs(seaFolder:GetChildren()) do
-		if string.find(string.lower(target.Name), "seabeast") or string.find(string.lower(target.Name), "ship") then
+		local lowerName = string.lower(target.Name)
+		if string.find(lowerName, "seabeast") or string.find(lowerName, "ship") or string.find(lowerName, "piratebrigade") or string.find(lowerName, "pirategrandbrigade") then
 			local hum = target:FindFirstChildOfClass("Humanoid")
-			local root = target:FindFirstChild("HumanoidRootPart") or target.PrimaryPart
+			local root = target:FindFirstChild("HumanoidRootPart") or target.PrimaryPart or target:FindFirstChildWhichIsA("BasePart")
 			if root and (not hum or hum.Health > 0) then
 				setStatus("Sea Event: " .. target.Name)
 				equipWeapon()
 				while Config.AutoSeaEvents and RuntimeState.Running and target.Parent and (not hum or hum.Health > 0) do
 					local _, myRoot = getCharacterParts()
-					if not myRoot then break end
-					myRoot.CFrame = root.CFrame * CFrame.new(0, 22, 0)
+					if not myRoot or not root.Parent then break end
+					myRoot.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 22, 0), root.Position)
 					triggerAttack()
-					task.wait(0.12)
+					task.wait(0.1)
 				end
 				return true
 			end
@@ -2053,7 +2155,7 @@ createJazzHub = function(config)
 	addTextBoxRow(farmPage, "Weapon Name", "Blank = Auto Tool", "PreferredWeapon", 4)
 	addToggle(farmPage, "Bring Nearby Mobs", "BringMobs", 5)
 	addToggle(farmPage, "Auto Aura (Buso) & Ken", "AutoHaki", 6)
-	addCycleOption(farmPage, "Hover Distance", "HoverHeight", { 6, 8, 12, 16 }, 7)
+	addCycleOption(farmPage, "High Hover Height", "HoverHeight", { 10, 14, 18, 24 }, 7)
 	addSection(farmPage, "Stats Allocation", 8)
 	addToggle(farmPage, "Auto Spend Stat Points", "AutoStats", 9)
 	addCycleOption(farmPage, "Stat Priority", "StatPriority", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 10)
@@ -2299,6 +2401,7 @@ end)
 player.CharacterAdded:Connect(function()
 	cancelActiveTween()
 	RuntimeState.ActiveQuestName = nil
+	RuntimeState.LastQuestAttemptAt = 0
 	task.wait(1)
 	PlayerUtilityModule.step()
 end)
@@ -2375,21 +2478,26 @@ task.spawn(function()
 		end
 
 		if Config.AutoBoss then
-			local bossFilter = (Config.SelectedBoss and Config.SelectedBoss ~= "" and Config.SelectedBoss ~= "Any Boss")
+			local specificBoss = (Config.SelectedBoss and Config.SelectedBoss ~= "" and Config.SelectedBoss ~= "Any Boss")
 				and Config.SelectedBoss
 				or nil
-			local boss, bossRoot, bossHum = getNextEnemy(bossFilter, bossFilter == nil)
+			local boss, bossRoot, bossHum = getNextEnemy(specificBoss, specificBoss == nil)
 			if boss and bossRoot and bossHum then
 				equipWeapon()
 				setStatus("Boss: " .. boss.Name)
 				while RuntimeState.Running and Config.AutoBoss and boss.Parent and bossHum.Health > 0 do
 					local _, myRoot = getCharacterParts()
 					if not myRoot or not bossRoot.Parent then break end
-					myRoot.CFrame = bossRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
+					equipWeapon()
+					myRoot.CFrame = getHighHoverCFrame(bossRoot, Config.HoverHeight)
 					triggerAttack()
-					task.wait(0.1)
+					task.wait(0.08)
 				end
 				task.wait(0.15)
+				continue
+			else
+				setStatus("Boss: Waiting for " .. (specificBoss or "boss"))
+				task.wait(0.3)
 				continue
 			end
 		end
@@ -2416,15 +2524,7 @@ task.spawn(function()
 		end
 
 		local q = getBestQuest()
-		if RuntimeState.ActiveQuestName ~= q.QuestName then
-			setStatus("Quest: " .. q.QuestName)
-			tweenTo(q.QuestPos, function()
-				return not Config.Farming or Config.AutoTrial
-			end)
-			invokeCommF("StartQuest", q.QuestName, q.QuestIndex)
-			RuntimeState.ActiveQuestName = q.QuestName
-			task.wait(0.25)
-		end
+		ensureQuestActive(q)
 
 		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
 		if mob and mobRoot and mobHum then
@@ -2441,11 +2541,11 @@ task.spawn(function()
 					break
 				end
 
-				local hoverCFrame = mobRoot.CFrame * CFrame.new(0, Config.HoverHeight, 0)
-				currentRoot.CFrame = hoverCFrame
+				equipWeapon()
+				currentRoot.CFrame = getHighHoverCFrame(mobRoot, Config.HoverHeight)
 				bringNearbyMobs(q.EnemyName, mobRoot.CFrame)
 				triggerAttack()
-				task.wait(0.1)
+				task.wait(0.08)
 			end
 		else
 			setStatus("Waiting for " .. q.EnemyName)
@@ -2454,6 +2554,6 @@ task.spawn(function()
 			end)
 		end
 
-		task.wait(0.15)
+		task.wait(0.12)
 	end
 end)
