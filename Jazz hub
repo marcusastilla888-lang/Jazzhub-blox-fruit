@@ -20,6 +20,34 @@ local KeyConfig = {
 
 local isUnlocked = false
 
+-- Active Blox Fruits Codes List
+local RedeemCodesList = {
+	"EASTEREXP",
+	"SUB2GAMERROBOT_EXP1",
+	"SUB2GAMERROBOT_RESET1",
+	"KITT_RESET",
+	"Sub2UncleKizaru",
+	"Sub2CaptainMaui",
+	"Sub2OfficialNoobie",
+	"Axiore",
+	"Bluxxy",
+	"Enyu_is_Pro",
+	"JCWK",
+	"Kittgaming",
+	"Magicbus",
+	"Starcodeheo",
+	"StrawHatMaine",
+	"Sub2Daigrock",
+	"Sub2Fer999",
+	"Sub2NoobMaster123",
+	"TantaiGaming",
+	"TheGreatAce",
+	"Fudd10",
+	"fudd10_v2",
+	"Bignews",
+	"Chandler",
+}
+
 -- Central Configuration
 local Config = {
 	-- Tab 1: Auto Farm
@@ -93,6 +121,7 @@ local Config = {
 local RuntimeState = {
 	Running = true,
 	ActiveQuestName = nil,
+	ActiveQuestIndex = nil,
 	LastQuestAttemptAt = 0,
 	LastSecretAttemptAt = 0,
 	LastSecretNotifyAt = 0,
@@ -103,6 +132,7 @@ local RuntimeState = {
 	LastMirageName = nil,
 	LastChipBoughtAt = 0,
 	LastSeaTravelAt = 0,
+	IsRedeemingCodes = false,
 	ESPInstances = {},
 	ExpandedParts = {}, -- [BasePart] = { Size = Vector3, CanCollide = boolean, Massless = boolean }
 }
@@ -435,6 +465,61 @@ local function fireCommFAsync(...)
 		if commF then
 			pcall(commF.InvokeServer, commF, table.unpack(args))
 		end
+	end)
+end
+
+-- Redeem All Codes Function
+local function redeemAllCodes()
+	if RuntimeState.IsRedeemingCodes then
+		notify("Redeem Codes", "Already redeeming codes...")
+		return
+	end
+	RuntimeState.IsRedeemingCodes = true
+	setStatus("Redeeming codes...")
+
+	task.spawn(function()
+		local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+		local commF = remotes and remotes:FindFirstChild("CommF_")
+		local altCodeRemote = nil
+
+		if remotes then
+			for _, desc in ipairs(remotes:GetDescendants()) do
+				local n = string.lower(desc.Name)
+				if string.find(n, "code", 1, true) or string.find(n, "redeem", 1, true) then
+					if desc:IsA("RemoteFunction") or desc:IsA("RemoteEvent") then
+						altCodeRemote = desc
+						break
+					end
+				end
+			end
+		end
+
+		for i, code in ipairs(RedeemCodesList) do
+			if not RuntimeState.Running then break end
+			setStatus(string.format("Code %d/%d: %s", i, #RedeemCodesList, code))
+
+			if commF and commF:IsA("RemoteFunction") then
+				pcall(function()
+					commF:InvokeServer("RedeemCode", code)
+				end)
+			end
+
+			if altCodeRemote then
+				pcall(function()
+					if altCodeRemote:IsA("RemoteFunction") then
+						altCodeRemote:InvokeServer(code)
+					elseif altCodeRemote:IsA("RemoteEvent") then
+						altCodeRemote:FireServer(code)
+					end
+				end)
+			end
+
+			task.wait(0.18)
+		end
+
+		RuntimeState.IsRedeemingCodes = false
+		setStatus("Codes finished")
+		notify("Redeem Codes", "Attempted all " .. tostring(#RedeemCodesList) .. " codes.")
 	end)
 end
 
@@ -1046,11 +1131,26 @@ end
 
 local function ensureQuestActive(q)
 	if not q then return end
-	if hasAnyQuestActive() then
+
+	local questChanged = (RuntimeState.ActiveQuestName ~= nil and RuntimeState.ActiveQuestName ~= q.QuestName)
+		or (RuntimeState.ActiveQuestIndex ~= nil and RuntimeState.ActiveQuestIndex ~= q.QuestIndex)
+
+	-- If we leveled up into a new quest bracket, abandon the old quest and go to the new quest NPC
+	if questChanged then
+		fireCommFAsync("AbandonQuest")
+		RuntimeState.ActiveQuestName = nil
+		RuntimeState.ActiveQuestIndex = nil
+		RuntimeState.LastQuestAttemptAt = 0
+		task.wait(0.15)
+	end
+
+	if hasAnyQuestActive() and not questChanged then
 		RuntimeState.ActiveQuestName = q.QuestName
+		RuntimeState.ActiveQuestIndex = q.QuestIndex
 		return
 	end
-	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 3.0 then
+
+	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 2.5 then
 		return
 	end
 	RuntimeState.LastQuestAttemptAt = os.clock()
@@ -1058,21 +1158,20 @@ local function ensureQuestActive(q)
 	local _, root, hum = getCharacterParts()
 	if not root or not hum or hum.Health <= 0 then return end
 
-	local nearbyMob = getNextEnemy(q.EnemyName, false)
-	if not nearbyMob and (root.Position - q.QuestPos.Position).Magnitude > 25 then
+	-- Travel to the quest NPC whenever we don't have the right quest active yet
+	if (root.Position - q.QuestPos.Position).Magnitude > 18 then
 		setStatus("Quest NPC: " .. q.QuestName)
 		moveTo(q.QuestPos * CFrame.new(0, 2, 4), function()
 			local _, r, h = getCharacterParts()
 			return (not r or not h or h.Health <= 0)
 				or not Config.Farming
 				or Config.AutoTrial
-				or hasAnyQuestActive()
-				or getNextEnemy(q.EnemyName, false) ~= nil
 		end, 35)
 	end
 
 	fireCommFAsync("StartQuest", q.QuestName, q.QuestIndex)
 	RuntimeState.ActiveQuestName = q.QuestName
+	RuntimeState.ActiveQuestIndex = q.QuestIndex
 end
 
 local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterForBring, isFruit)
@@ -2769,12 +2868,15 @@ createJazzHub = function(config)
 			moveTo(loc.Pos)
 		end)
 	end
-	addSection(tpPage, "Remote Shop Actions", 20)
-	addButton(tpPage, "Roll Random Fruit (Cousin)", 21, function()
+	addSection(tpPage, "Remote Shop & Codes", 20)
+	addButton(tpPage, "Redeem All Codes", 21, function()
+		redeemAllCodes()
+	end)
+	addButton(tpPage, "Roll Random Fruit (Cousin)", 22, function()
 		fireCommFAsync("Cousin", "Buy")
 		notify("Random Fruit", "Sent fruit roll request.")
 	end)
-	addButton(tpPage, "Refund Stats (Fragments)", 22, function()
+	addButton(tpPage, "Refund Stats (Fragments)", 23, function()
 		fireCommFAsync("BlackbeardReward", "Refund", "2")
 		notify("Stat Refund", "Sent stat refund request.")
 	end)
@@ -2906,6 +3008,7 @@ end)
 player.CharacterAdded:Connect(function()
 	RuntimeState.CancelMoveFlag = false
 	RuntimeState.ActiveQuestName = nil
+	RuntimeState.ActiveQuestIndex = nil
 	RuntimeState.LastQuestAttemptAt = 0
 	HitboxModule.resetAll()
 	local _, root = getCharacterParts()
