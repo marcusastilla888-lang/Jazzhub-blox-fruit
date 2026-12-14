@@ -54,25 +54,25 @@ local RedeemCodesList = {
 local Config = {
 	-- Tab 1: Auto Farm
 	Farming = false,
-	AutoQuest = true, -- Move to quest NPC & take quest for target enemy
-	AutoAttack = true, -- Redz-style rapid auto attack
+	AutoQuest = true,
+	AutoAttack = true,
 	AutoSecretQuest = false,
 	AutoSeaSwitch = false,
 	AutoHaki = true,
 	BringMobs = true,
 	HitboxEnabled = true,
-	HitboxSize = 22, -- 14 | 22 | 30 | 40
+	HitboxSize = 22,
 	AutoStats = false,
-	StatPriority = "Melee", -- Melee | Defense | Sword | Gun | Demon Fruit
-	WeaponCategory = "Auto / Any", -- Auto / Any | Fighting Style | Sword | Blox Fruit
+	StatPriority = "Melee",
+	WeaponCategory = "Auto / Any",
 	PreferredWeapon = "",
 	HoverHeight = 6,
 
 	-- Tab 2: Auto CDK / TTK
 	AutoCDK = false,
-	CDKStage = "Auto Detect", -- Auto Detect | Yama Trials | Tushita Trials | Cursed Skeleton
+	CDKStage = "Auto Detect",
 	AutoTTK = false,
-	TTKMode = "Mastery Grind", -- Mastery Grind | Check Sword Dealer
+	TTKMode = "Mastery Grind",
 
 	-- Tab 3: Auto Bounty
 	AutoBounty = false,
@@ -98,7 +98,7 @@ local Config = {
 	AutoFruitMastery = false,
 	FruitToolName = "",
 	TargetFruitMastery = 350,
-	FruitSkillPattern = "Z-X-C-V", -- Z-X-C-V | Z-X-C | Z-X-C-V-F | Basic M1 Only
+	FruitSkillPattern = "Z-X-C-V",
 
 	-- Tab 7: Sea & Boss
 	AutoBoss = false,
@@ -151,7 +151,7 @@ player.Idled:Connect(function()
 	end)
 end)
 
--- Quest Progression Table (Highest -> Lowest)
+-- Quest Progression Table (Highest -> Lowest, fixed Lv.25-39 Gorilla King & Pirate order)
 local Quests = {
 	-- THIRD SEA (Lv. 1500+)
 	{ MinLevel = 2550, MaxLevel = 3200, QuestName = "TikiQuest3", QuestIndex = 1, EnemyName = "Serpent Hunter", QuestPos = CFrame.new(-16540, 105, -170), MobPos = CFrame.new(-16540, 105, -170) },
@@ -223,9 +223,10 @@ local Quests = {
 	{ MinLevel = 100, MaxLevel = 119, QuestName = "DesertQuest", QuestIndex = 2, EnemyName = "Desert Officer", QuestPos = CFrame.new(894, 7, 4390), MobPos = CFrame.new(894, 7, 4390) },
 	{ MinLevel = 90, MaxLevel = 99, QuestName = "BuggyQuest1", QuestIndex = 2, EnemyName = "Brute", QuestPos = CFrame.new(-1140, 5, 4345), MobPos = CFrame.new(-1140, 5, 4345) },
 	{ MinLevel = 60, MaxLevel = 89, QuestName = "BuggyQuest1", QuestIndex = 1, EnemyName = "Pirate", QuestPos = CFrame.new(-1140, 5, 4345), MobPos = CFrame.new(-1140, 5, 4345) },
-	{ MinLevel = 30, MaxLevel = 59, QuestName = "JungleQuest", QuestIndex = 3, EnemyName = "Pirate", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1210, 12, 460) },
-	{ MinLevel = 25, MaxLevel = 29, QuestName = "JungleQuest", QuestIndex = 2, EnemyName = "Gorilla", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1125, 40, -560) },
-	{ MinLevel = 10, MaxLevel = 24, QuestName = "JungleQuest", QuestIndex = 1, EnemyName = "Monkey", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1490, 22, 40) },
+	{ MinLevel = 40, MaxLevel = 59, QuestName = "JungleQuest", QuestIndex = 3, EnemyName = "Pirate", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1210, 12, 460) },
+	{ MinLevel = 25, MaxLevel = 39, QuestName = "JungleQuest", QuestIndex = 3, EnemyName = "The Gorilla King", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1225, 12, -455) },
+	{ MinLevel = 15, MaxLevel = 24, QuestName = "JungleQuest", QuestIndex = 2, EnemyName = "Gorilla", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1125, 40, -560) },
+	{ MinLevel = 10, MaxLevel = 14, QuestName = "JungleQuest", QuestIndex = 1, EnemyName = "Monkey", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1490, 22, 40) },
 	{ MinLevel = 1, MaxLevel = 9, QuestName = "BanditQuest1", QuestIndex = 1, EnemyName = "Bandit", QuestPos = CFrame.new(1060, 17, 1547), MobPos = CFrame.new(1145, 17, 1630) },
 }
 
@@ -260,7 +261,7 @@ local TeleportLocations = {
 }
 
 local DefaultBossList = {
-	"Any Boss", "rip_indra True Form", "Dough King", "Cake Queen",
+	"Any Boss", "The Gorilla King", "rip_indra True Form", "Dough King", "Cake Queen",
 	"Soul Reaper", "Cursed Skeleton", "Longma", "Tyrant of the Skies",
 	"Stone", "Island Empress", "Kilo Admiral", "Captain Elephant",
 	"Beautiful Pirate", "Don Swan", "Diamond", "Jeremy",
@@ -345,7 +346,7 @@ local function readSavedKeyRaw()
 	return nil
 end
 
-local function saveKeyIfValid(rawKey, silentIfUnchanged)
+local function saveKeyIfValid(rawKey)
 	if not Config.AutoSaveKey then
 		unsaveKey()
 		return false
@@ -359,14 +360,6 @@ local function saveKeyIfValid(rawKey, silentIfUnchanged)
 		return false
 	end
 
-	if RuntimeState.LastSavedKey == clean then
-		if not silentIfUnchanged then
-			return true
-		end
-		return true
-	end
-
-	-- Key changed to a new valid key: replace old saved key cleanly
 	if RuntimeState.LastSavedKey ~= nil and RuntimeState.LastSavedKey ~= clean then
 		unsaveKey("Key changed — previous saved key cleared and updated.")
 	end
@@ -637,16 +630,6 @@ local function getCurrentSea()
 	return ok and sea or 0
 end
 
-local function getBestQuest()
-	local lvl = getLevel()
-	for _, q in ipairs(Quests) do
-		if lvl >= q.MinLevel and lvl <= q.MaxLevel then
-			return q
-		end
-	end
-	return Quests[#Quests]
-end
-
 local function getActiveQuestText()
 	local gui = player:FindFirstChild("PlayerGui")
 	if not gui then return nil end
@@ -672,6 +655,31 @@ local function getActiveQuestText()
 		end
 	end
 	return nil
+end
+
+local function findQuestByEnemyText(questText)
+	if not questText or questText == "" then return nil end
+	local lowerTxt = string.lower(questText)
+	for _, q in ipairs(Quests) do
+		local eLower = string.lower(q.EnemyName or "")
+		if eLower ~= "" and string.find(lowerTxt, eLower, 1, true) then
+			return q
+		end
+		if eLower == "the gorilla king" and string.find(lowerTxt, "gorilla king", 1, true) then
+			return q
+		end
+	end
+	return nil
+end
+
+local function getBestQuest()
+	local lvl = getLevel()
+	for _, q in ipairs(Quests) do
+		if lvl >= q.MinLevel and lvl <= q.MaxLevel then
+			return q
+		end
+	end
+	return Quests[#Quests]
 end
 
 local function cancelActiveMove()
@@ -700,7 +708,6 @@ local function tryEntranceTeleport(targetCFrame)
 	return false
 end
 
--- Anti-stuck movement so character doesn't hang up or float indefinitely
 local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 	local _, root, hum = getCharacterParts()
 	if not root or not hum or hum.Health <= 0 then return false end
@@ -772,6 +779,13 @@ local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 	return false
 end
 
+local function normalizeMobName(name)
+	local s = string.lower(name or "")
+	s = string.gsub(s, "%s*%[.-%]%s*", " ")
+	s = string.gsub(s, "%s+", " ")
+	return string.match(s, "^%s*(.-)%s*$") or ""
+end
+
 local function matchesEnemyName(mobName, targetName)
 	if not targetName or targetName == "" or targetName == "Any Boss" then
 		return true
@@ -781,15 +795,26 @@ local function matchesEnemyName(mobName, targetName)
 	if lowerMob == lowerTarget then
 		return true
 	end
-	local cleanMob = string.lower(string.gsub(mobName, "%s*%[.-%]%s*$", ""))
-	local cleanTarget = string.lower(string.gsub(targetName, "%s*%[.-%]%s*$", ""))
+
+	local cleanMob = normalizeMobName(mobName)
+	local cleanTarget = normalizeMobName(targetName)
 	if cleanMob == cleanTarget then
 		return true
 	end
-	if lowerTarget == "pirate" and string.find(lowerMob, "saber", 1, true) then
+
+	-- Handle "The Gorilla King" vs "Gorilla King"
+	local noTheMob = string.gsub(cleanMob, "^the%s+", "")
+	local noTheTarget = string.gsub(cleanTarget, "^the%s+", "")
+	if noTheMob == noTheTarget then
+		return true
+	end
+
+	-- Prevent "Pirate" from matching "Gorilla King" or "Saber Expert"
+	if lowerTarget == "pirate" and (string.find(lowerMob, "saber", 1, true) or string.find(lowerMob, "gorilla", 1, true)) then
 		return false
 	end
-	return string.find(lowerMob, lowerTarget, 1, true) ~= nil
+
+	return string.find(cleanMob, cleanTarget, 1, true) ~= nil or string.find(cleanMob, noTheTarget, 1, true) ~= nil
 end
 
 local function getAvailableBosses()
@@ -1177,17 +1202,27 @@ local function triggerNearbyQuestPrompt(questPos)
 	end
 end
 
--- Moves to the Quest NPC for the level's quest and accepts it
+local function questTextMatchesEnemy(questTxt, enemyName)
+	if not questTxt or questTxt == "" or not enemyName or enemyName == "" then
+		return false
+	end
+	local lowerTxt = string.lower(questTxt)
+	local lowerEnemy = string.lower(enemyName)
+	if string.find(lowerTxt, lowerEnemy, 1, true) then
+		return true
+	end
+	local noThe = string.gsub(lowerEnemy, "^the%s+", "")
+	return noThe ~= "" and string.find(lowerTxt, noThe, 1, true) ~= nil
+end
+
+-- Moves to the Quest NPC for the quest and accepts it
 local function ensureQuestActive(q)
 	if not q or not Config.AutoQuest then return false end
 
+	local activeQuestTxt = getActiveQuestText()
+	local trackerMatchesTarget = questTextMatchesEnemy(activeQuestTxt, q.EnemyName)
 	local bracketChanged = (RuntimeState.ActiveQuestName ~= q.QuestName)
 		or (RuntimeState.ActiveQuestIndex ~= q.QuestIndex)
-	local activeQuestTxt = getActiveQuestText()
-	local expectedEnemyLower = string.lower(q.EnemyName or "")
-	local trackerMatchesTarget = activeQuestTxt ~= nil
-		and expectedEnemyLower ~= ""
-		and string.find(string.lower(activeQuestTxt), expectedEnemyLower, 1, true) ~= nil
 
 	if trackerMatchesTarget and not bracketChanged then
 		RuntimeState.ActiveQuestName = q.QuestName
@@ -1231,7 +1266,7 @@ local function ensureQuestActive(q)
 	task.wait(0.25)
 
 	local afterTxt = getActiveQuestText()
-	if afterTxt and string.find(string.lower(afterTxt), expectedEnemyLower, 1, true) then
+	if questTextMatchesEnemy(afterTxt, q.EnemyName) then
 		RuntimeState.ActiveQuestName = q.QuestName
 		RuntimeState.ActiveQuestIndex = q.QuestIndex
 		return true
@@ -2258,7 +2293,7 @@ loadKeyUI = function()
 		local entered = keyBox.Text
 		if isValidKey(entered) then
 			isUnlocked = true
-			saveKeyIfValid(entered, true)
+			saveKeyIfValid(entered)
 			if KeyConfig.AutoCopyKey then
 				copyToClipboard(entered)
 			end
@@ -2942,7 +2977,7 @@ createJazzHub = function(config)
 		if not on then
 			unsaveKey("Auto Save Key turned OFF — saved key cleared.")
 		elseif RuntimeState.LastSavedKey and isValidKey(RuntimeState.LastSavedKey) then
-			saveKeyIfValid(RuntimeState.LastSavedKey, true)
+			saveKeyIfValid(RuntimeState.LastSavedKey)
 		end
 	end)
 	addButton(settingsPage, "Unsave / Clear Saved Key", 7, function()
@@ -3210,7 +3245,10 @@ task.spawn(function()
 			continue
 		end
 
-		local q = getBestQuest()
+		-- Prefer matching the currently active quest if one is already accepted; otherwise pick by player level
+		local activeTxt = getActiveQuestText()
+		local q = findQuestByEnemyText(activeTxt) or getBestQuest()
+
 		if Config.AutoQuest then
 			ensureQuestActive(q)
 		end
@@ -3236,9 +3274,7 @@ task.spawn(function()
 				task.wait(0.4)
 			end
 		else
-			-- AutoQuest-only mode: stay near the quest NPC if no quest is active yet, or move to the mob spot once quest is taken
-			local activeTxt = getActiveQuestText()
-			local hasTargetQuest = activeTxt and string.find(string.lower(activeTxt), string.lower(q.EnemyName), 1, true) ~= nil
+			local hasTargetQuest = questTextMatchesEnemy(getActiveQuestText(), q.EnemyName)
 			if hasTargetQuest then
 				local distToMob = (myRoot.Position - q.MobPos.Position).Magnitude
 				if distToMob > 20 then
