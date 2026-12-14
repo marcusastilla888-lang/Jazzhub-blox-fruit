@@ -750,8 +750,8 @@ local function bringNearbyMobs(enemyName, mobRoot)
 end
 
 local function getCombatHoverCFrame(mobRoot, heightOffset)
-	local h = math.clamp(heightOffset or Config.HoverHeight or 6, 4, 15)
-	local hoverPos = mobRoot.Position + Vector3.new(0, h, 2)
+	local h = math.clamp(heightOffset or Config.HoverHeight or 6, 3, 12)
+	local hoverPos = mobRoot.Position + Vector3.new(0, h, 3.5)
 	return CFrame.lookAt(hoverPos, mobRoot.Position)
 end
 
@@ -983,7 +983,7 @@ end
 
 -- Auto Click / Punch (Mobile + PC compatible)
 local function triggerAttack()
-	if (os.clock() - RuntimeState.LastAttackAt) < 0.11 then
+	if (os.clock() - RuntimeState.LastAttackAt) < 0.1 then
 		return
 	end
 	RuntimeState.LastAttackAt = os.clock()
@@ -1002,6 +1002,10 @@ local function triggerAttack()
 		tool = char and char:FindFirstChildOfClass("Tool")
 	end
 
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	local centerPos = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+
 	if tool and tool:IsA("Tool") then
 		pcall(function()
 			tool:Activate()
@@ -1009,10 +1013,14 @@ local function triggerAttack()
 	end
 
 	pcall(function()
+		VirtualInputManager:SendMouseButtonEvent(centerPos.X, centerPos.Y, 0, true, game, 1)
+		task.wait(0.015)
+		VirtualInputManager:SendMouseButtonEvent(centerPos.X, centerPos.Y, 0, false, game, 1)
+	end)
+
+	pcall(function()
 		VirtualUser:CaptureController()
-		VirtualUser:Button1Down(Vector2.new(640, 360), Workspace.CurrentCamera.CFrame)
-		task.wait(0.02)
-		VirtualUser:Button1Up(Vector2.new(640, 360), Workspace.CurrentCamera.CFrame)
+		VirtualUser:ClickButton1(centerPos)
 	end)
 end
 
@@ -1050,7 +1058,6 @@ local function ensureQuestActive(q)
 	local _, root, hum = getCharacterParts()
 	if not root or not hum or hum.Health <= 0 then return end
 
-	-- Only travel to quest NPC if we don't already have matching enemies nearby
 	local nearbyMob = getNextEnemy(q.EnemyName, false)
 	if not nearbyMob and (root.Position - q.QuestPos.Position).Magnitude > 25 then
 		setStatus("Quest NPC: " .. q.QuestName)
