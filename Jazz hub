@@ -1124,8 +1124,8 @@ local function pressKey(keyCode)
 	end)
 end
 
--- Mobile Delta + Redz-style Auto Attack
-local function redzAutoAttack(targetRoot)
+-- Mobile Delta Auto Attack (JazzHub)
+local function jazzAutoAttack(targetRoot)
 	if not Config.AutoAttack then return end
 	if (os.clock() - RuntimeState.LastAttackAt) < 0.08 then
 		return
@@ -1193,7 +1193,7 @@ local function redzAutoAttack(targetRoot)
 end
 
 local function castFruitSkills(patternName, targetRoot)
-	redzAutoAttack(targetRoot)
+	jazzAutoAttack(targetRoot)
 	if patternName == "Basic M1 Only" then return end
 
 	local keyMap = {
@@ -1337,7 +1337,7 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 		if isFruit then
 			castFruitSkills(Config.FruitSkillPattern, mobRoot)
 		else
-			redzAutoAttack(mobRoot)
+			jazzAutoAttack(mobRoot)
 		end
 
 		task.wait(0.07)
@@ -1671,7 +1671,7 @@ function BountyModule.step()
 		end
 		curRoot.CFrame = CFrame.lookAt(targetRoot.Position + Vector3.new(0, 6, 3), targetRoot.Position)
 		zeroVelocity(curRoot)
-		redzAutoAttack(targetRoot)
+		jazzAutoAttack(targetRoot)
 		task.wait(0.07)
 	end
 	setCharacterNoclip(false)
@@ -1828,7 +1828,7 @@ function EventModule.stepSeaEvents()
 					HitboxModule.applyToEnemies()
 					myRoot.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 18, 0), root.Position)
 					zeroVelocity(myRoot)
-					redzAutoAttack(root)
+					jazzAutoAttack(root)
 					task.wait(0.07)
 				end
 				local _, endRoot = getCharacterParts()
@@ -2814,7 +2814,7 @@ createJazzHub = function(config)
 			setStatus("Auto Quest ON")
 		end
 	end)
-	addToggle(farmPage, "Auto Attack (Mobile / Redz)", "AutoAttack", 4)
+	addToggle(farmPage, "Auto Attack (Jazz Mobile)", "AutoAttack", 4)
 	addToggle(farmPage, "Auto Secret Level Quest", "AutoSecretQuest", 5)
 	addToggle(farmPage, "Auto Travel to Level Sea", "AutoSeaSwitch", 6)
 	addCycleOption(farmPage, "Weapon Type", "WeaponCategory", { "Auto / Any", "Fighting Style", "Sword", "Blox Fruit" }, 7)
