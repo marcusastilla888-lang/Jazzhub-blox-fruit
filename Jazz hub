@@ -802,14 +802,12 @@ local function matchesEnemyName(mobName, targetName)
 		return true
 	end
 
-	-- Handle "The Gorilla King" vs "Gorilla King"
 	local noTheMob = string.gsub(cleanMob, "^the%s+", "")
 	local noTheTarget = string.gsub(cleanTarget, "^the%s+", "")
 	if noTheMob == noTheTarget then
 		return true
 	end
 
-	-- Prevent "Pirate" from matching "Gorilla King" or "Saber Expert"
 	if lowerTarget == "pirate" and (string.find(lowerMob, "saber", 1, true) or string.find(lowerMob, "gorilla", 1, true)) then
 		return false
 	end
@@ -937,6 +935,7 @@ local function equipToolInstance(tool)
 		return true
 	end
 	pcall(function() hum:EquipTool(tool) end)
+	task.wait(0.03)
 	return tool.Parent == char
 end
 
@@ -1125,10 +1124,10 @@ local function pressKey(keyCode)
 	end)
 end
 
--- Redz-style Auto Attack (Fast Tool Activation + Click Fallback)
+-- Mobile Delta + Redz-style Auto Attack
 local function redzAutoAttack(targetRoot)
 	if not Config.AutoAttack then return end
-	if (os.clock() - RuntimeState.LastAttackAt) < 0.07 then
+	if (os.clock() - RuntimeState.LastAttackAt) < 0.08 then
 		return
 	end
 	RuntimeState.LastAttackAt = os.clock()
@@ -1140,17 +1139,26 @@ local function redzAutoAttack(targetRoot)
 	local char, root, hum = getCharacterParts()
 	if not char or not hum or hum.Health <= 0 then return end
 
-	if root and targetRoot and targetRoot.Parent then
-		pcall(function()
-			root.CFrame = CFrame.lookAt(root.Position, targetRoot.Position)
-		end)
-	end
-
 	local tool = char:FindFirstChildOfClass("Tool")
 	if not tool then
 		equipWeapon()
 		char = player.Character
 		tool = char and char:FindFirstChildOfClass("Tool")
+	end
+	if not tool then
+		local backpack = player:FindFirstChild("Backpack")
+		local fallbackTool = backpack and backpack:FindFirstChildOfClass("Tool")
+		if fallbackTool then
+			equipToolInstance(fallbackTool)
+			char = player.Character
+			tool = char and char:FindFirstChildOfClass("Tool")
+		end
+	end
+
+	if root and targetRoot and targetRoot.Parent then
+		pcall(function()
+			root.CFrame = CFrame.lookAt(root.Position, targetRoot.Position)
+		end)
 	end
 
 	if tool and tool:IsA("Tool") then
@@ -1161,11 +1169,26 @@ local function redzAutoAttack(targetRoot)
 
 	local cam = Workspace.CurrentCamera
 	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-	local clickPos = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+	local tapX = vp.X * 0.65
+	local tapY = vp.Y * 0.55
 
 	pcall(function()
 		VirtualUser:CaptureController()
-		VirtualUser:ClickButton1(clickPos)
+		VirtualUser:ClickButton1(Vector2.new(tapX, tapY))
+	end)
+
+	pcall(function()
+		if typeof(VirtualInputManager.SendTouchEvent) == "function" then
+			VirtualInputManager:SendTouchEvent(1, Enum.UserInputState.Begin.Value, tapX, tapY)
+			task.wait(0.02)
+			VirtualInputManager:SendTouchEvent(1, Enum.UserInputState.End.Value, tapX, tapY)
+		end
+	end)
+
+	pcall(function()
+		VirtualInputManager:SendMouseButtonEvent(tapX, tapY, 0, true, game, 1)
+		task.wait(0.02)
+		VirtualInputManager:SendMouseButtonEvent(tapX, tapY, 0, false, game, 1)
 	end)
 end
 
@@ -2791,7 +2814,7 @@ createJazzHub = function(config)
 			setStatus("Auto Quest ON")
 		end
 	end)
-	addToggle(farmPage, "Auto Attack (Redz Style)", "AutoAttack", 4)
+	addToggle(farmPage, "Auto Attack (Mobile / Redz)", "AutoAttack", 4)
 	addToggle(farmPage, "Auto Secret Level Quest", "AutoSecretQuest", 5)
 	addToggle(farmPage, "Auto Travel to Level Sea", "AutoSeaSwitch", 6)
 	addCycleOption(farmPage, "Weapon Type", "WeaponCategory", { "Auto / Any", "Fighting Style", "Sword", "Blox Fruit" }, 7)
