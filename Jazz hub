@@ -52,7 +52,7 @@ local RedeemCodesList = {
 local Config = {
 	-- Tab 1: Auto Farm
 	Farming = false,
-	AutoSecretQuest = true,
+	AutoSecretQuest = false, -- Off by default so it won't hijack normal level quests
 	AutoSeaSwitch = false,
 	AutoHaki = true,
 	BringMobs = true,
@@ -441,23 +441,6 @@ local function getCommF()
 	return nil
 end
 
-local function invokeCommF(...)
-	local args = { ... }
-	local commF = getCommF()
-	if not commF then return false, nil end
-	local done = false
-	local okRes, valRes = false, nil
-	task.spawn(function()
-		okRes, valRes = pcall(commF.InvokeServer, commF, table.unpack(args))
-		done = true
-	end)
-	local startT = os.clock()
-	while not done and (os.clock() - startT) < 1.2 do
-		task.wait(0.05)
-	end
-	return okRes, valRes
-end
-
 local function fireCommFAsync(...)
 	local args = { ... }
 	task.spawn(function()
@@ -584,82 +567,31 @@ local function getBestQuest()
 	return Quests[#Quests]
 end
 
-local function hasAnyQuestActive()
+local function getActiveQuestText()
 	local gui = player:FindFirstChild("PlayerGui")
-	if not gui then return false end
+	if not gui then return nil end
 	local mainGui = gui:FindFirstChild("Main")
 	local questFrame = mainGui and mainGui:FindFirstChild("Quest")
 	if questFrame and questFrame:IsA("GuiObject") and questFrame.Visible then
-		return true
-	end
-	for _, desc in ipairs(gui:GetDescendants()) do
-		if desc:IsA("TextLabel") and desc.Visible then
-			local txt = string.lower(desc.Text or "")
-			if string.find(txt, "defeat", 1, true) and string.find(txt, "/", 1, true) then
-				return true
-			end
-		end
-	end
-	return false
-end
-
--- Secret Level Quest Detection & Automation
-local function getSecretQuestInfo()
-	local gui = player:FindFirstChild("PlayerGui")
-	if not gui then return false, nil end
-
-	local activeSecretText = nil
-	for _, desc in ipairs(gui:GetDescendants()) do
-		if desc:IsA("TextLabel") and desc.Visible then
-			local raw = desc.Text or ""
-			local lower = string.lower(raw)
-			if (string.find(lower, "secret level", 1, true) or string.find(lower, "secret quest", 1, true) or string.find(lower, "hidden quest", 1, true))
-				and (string.find(lower, "defeat", 1, true) or string.find(lower, "/", 1, true)) then
-				activeSecretText = raw
-			end
-		end
-	end
-
-	return activeSecretText ~= nil, activeSecretText
-end
-
-local function findSecretTarget()
-	local _, myRoot = getCharacterParts()
-	if not myRoot then return nil, nil, nil end
-
-	local bestPart = nil
-	local bestPromptOrClick = nil
-	local bestDist = math.huge
-
-	for _, container in ipairs({ Workspace:FindFirstChild("NPCs"), Workspace:FindFirstChild("Map") }) do
-		if container then
-			for _, desc in ipairs(container:GetDescendants()) do
-				if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-					local parent = desc.Parent
-					local anc = desc:FindFirstAncestorWhichIsA("Model") or parent
-					local nameCheck = string.lower((anc and anc.Name or "") .. " " .. (parent and parent.Name or "") .. " " .. (desc.ObjectText or "") .. " " .. (desc.ActionText or ""))
-					if string.find(nameCheck, "secret", 1, true) or string.find(nameCheck, "hidden", 1, true) then
-						local part = nil
-						if parent and parent:IsA("BasePart") then
-							part = parent
-						elseif anc and anc:IsA("Model") then
-							part = anc:FindFirstChild("HumanoidRootPart") or anc.PrimaryPart or anc:FindFirstChildWhichIsA("BasePart")
-						end
-						if part then
-							local dist = (myRoot.Position - part.Position).Magnitude
-							if dist < bestDist then
-								bestDist = dist
-								bestPart = part
-								bestPromptOrClick = desc
-							end
-						end
-					end
+		for _, desc in ipairs(questFrame:GetDescendants()) do
+			if desc:IsA("TextLabel") and desc.Visible then
+				local txt = desc.Text or ""
+				if string.find(string.lower(txt), "defeat", 1, true) and string.find(txt, "/", 1, true) then
+					return txt
 				end
 			end
 		end
+		return "ACTIVE"
 	end
-
-	return bestPart, bestPromptOrClick, bestDist
+	for _, desc in ipairs(gui:GetDescendants()) do
+		if desc:IsA("TextLabel") and desc.Visible then
+			local txt = desc.Text or ""
+			if string.find(string.lower(txt), "defeat", 1, true) and string.find(txt, "/", 1, true) then
+				return txt
+			end
+		end
+	end
+	return nil
 end
 
 local function cancelActiveMove()
@@ -1132,25 +1064,58 @@ end
 local function ensureQuestActive(q)
 	if not q then return end
 
-	local questChanged = (RuntimeState.ActiveQuestName ~= nil and RuntimeState.ActiveQuestName ~= q.QuestName)
-		or (RuntimeState.ActiveQuestIndex ~= nil and RuntimeState.ActiveQuestIndex ~= q.QuestIndex)
+	local bracketChanged = (RuntimeState.ActiveQuestName ~= q.QuestName)
+		or (RuntimeState.ActiveQuestIndex ~= q.QuestIndex)
+	local activeQuestTxt = getActiveQuestText()
+	local expectedEnemyLower = string.lower(q.EnemyName or "")
+	local trackerMatchesTarget = activeQuestTxt ~= nil
+		and expectedEnemyLower ~= ""
+		and string.find(string.lower(activeQuestTxt), expectedEnemyLower, 1, true) ~= nil
 
-	-- If we leveled up into a new quest bracket, abandon the old quest and go to the new quest NPC
-	if questChanged then
-		fireCommFAsync("AbandonQuest")
-		RuntimeState.ActiveQuestName = nil
-		RuntimeState.ActiveQuestIndex = nil
-		RuntimeState.LastQuestAttemptAt = 0
-		task.wait(0.15)
+	if bracketChanged or (activeQuestTxt ~= nil and not trackerMatchesTarget) then
+		if (os.clock() - RuntimeState.LastQuestAttemptAt) >= 1.2 then
+			RuntimeState.LastQuestAttemptAt = os.clock()
+			if activeQuestTxt ~= nil then
+				fireCommFAsync("AbandonQuest")
+				task.wait(0.15)
+			end
+
+			local _, root, hum = getCharacterParts()
+			if not root or not hum or hum.Health <= 0 then return end
+
+			if (root.Position - q.QuestPos.Position).Magnitude > 16 then
+				setStatus("Quest NPC: " .. q.QuestName .. " #" .. tostring(q.QuestIndex))
+				moveTo(q.QuestPos * CFrame.new(0, 2, 4), function()
+					local _, r, h = getCharacterParts()
+					return (not r or not h or h.Health <= 0)
+						or not Config.Farming
+						or Config.AutoTrial
+				end, 35)
+			end
+
+			setStatus("Taking Quest: " .. q.EnemyName)
+			fireCommFAsync("StartQuest", q.QuestName, q.QuestIndex)
+			task.wait(0.2)
+
+			local updatedTxt = getActiveQuestText()
+			if updatedTxt and string.find(string.lower(updatedTxt), expectedEnemyLower, 1, true) then
+				RuntimeState.ActiveQuestName = q.QuestName
+				RuntimeState.ActiveQuestIndex = q.QuestIndex
+			else
+				RuntimeState.ActiveQuestName = nil
+				RuntimeState.ActiveQuestIndex = nil
+			end
+		end
+		return
 	end
 
-	if hasAnyQuestActive() and not questChanged then
+	if trackerMatchesTarget then
 		RuntimeState.ActiveQuestName = q.QuestName
 		RuntimeState.ActiveQuestIndex = q.QuestIndex
 		return
 	end
 
-	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 2.5 then
+	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 1.8 then
 		return
 	end
 	RuntimeState.LastQuestAttemptAt = os.clock()
@@ -1158,9 +1123,8 @@ local function ensureQuestActive(q)
 	local _, root, hum = getCharacterParts()
 	if not root or not hum or hum.Health <= 0 then return end
 
-	-- Travel to the quest NPC whenever we don't have the right quest active yet
-	if (root.Position - q.QuestPos.Position).Magnitude > 18 then
-		setStatus("Quest NPC: " .. q.QuestName)
+	if (root.Position - q.QuestPos.Position).Magnitude > 16 then
+		setStatus("Quest NPC: " .. q.QuestName .. " #" .. tostring(q.QuestIndex))
 		moveTo(q.QuestPos * CFrame.new(0, 2, 4), function()
 			local _, r, h = getCharacterParts()
 			return (not r or not h or h.Health <= 0)
@@ -1169,9 +1133,15 @@ local function ensureQuestActive(q)
 		end, 35)
 	end
 
+	setStatus("Taking Quest: " .. q.EnemyName)
 	fireCommFAsync("StartQuest", q.QuestName, q.QuestIndex)
-	RuntimeState.ActiveQuestName = q.QuestName
-	RuntimeState.ActiveQuestIndex = q.QuestIndex
+	task.wait(0.2)
+
+	local afterTxt = getActiveQuestText()
+	if afterTxt and string.find(string.lower(afterTxt), expectedEnemyLower, 1, true) then
+		RuntimeState.ActiveQuestName = q.QuestName
+		RuntimeState.ActiveQuestIndex = q.QuestIndex
+	end
 end
 
 local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterForBring, isFruit)
@@ -1223,52 +1193,6 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 	clearBodyHover(endRoot)
 	setCharacterNoclip(false)
 	HitboxModule.resetAll()
-end
-
-local function tryAutoSecretQuest(fallbackQuest)
-	if not Config.AutoSecretQuest then return false end
-
-	local _, secretText = getSecretQuestInfo()
-	local targetPart, promptOrClick = findSecretTarget()
-
-	if not secretText and not targetPart then
-		return false
-	end
-
-	if secretText and (string.find(string.lower(secretText), "defeat", 1, true) or string.find(string.lower(secretText), "/", 1, true)) then
-		local mob, mobRoot, mobHum = getNextEnemy(fallbackQuest and fallbackQuest.EnemyName or nil, false) or getNextEnemy(nil, false)
-		if mob and mobRoot and mobHum then
-			setStatus("Secret Fight: " .. mob.Name)
-			farmTargetLoop(mob, mobRoot, mobHum, function()
-				return not Config.Farming or not Config.AutoSecretQuest
-			end, nil, false)
-			return true
-		end
-		return false
-	end
-
-	if targetPart and (os.clock() - RuntimeState.LastSecretAttemptAt) >= 5 then
-		RuntimeState.LastSecretAttemptAt = os.clock()
-		setStatus("Secret Target: " .. (targetPart.Parent and targetPart.Parent.Name or targetPart.Name))
-		local reached = moveTo(targetPart.CFrame * CFrame.new(0, 2, 3), function()
-			return not Config.Farming or not Config.AutoSecretQuest or not targetPart.Parent
-		end, 35)
-
-		if reached and promptOrClick then
-			if promptOrClick:IsA("ProximityPrompt") then
-				pcall(function() fireproximityprompt(promptOrClick) end)
-				pressKey(Enum.KeyCode.E)
-			elseif promptOrClick:IsA("ClickDetector") then
-				pcall(function() fireclickdetector(promptOrClick) end)
-			end
-			fireCommFAsync("StartSecretQuest")
-			fireCommFAsync("SecretQuest", "Start")
-			task.wait(0.25)
-			return true
-		end
-	end
-
-	return false
 end
 
 -- Module 1: Awakening, Haki & Auto Stats
@@ -2962,7 +2886,7 @@ createJazzHub = function(config)
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
 			local delta = input.Position - dragStart
 			mainFrame.Position = UDim2.new(
 				startPos.X.Scale,
@@ -3152,17 +3076,10 @@ task.spawn(function()
 		end
 
 		local q = getBestQuest()
-		if tryAutoSecretQuest(q) then
-			task.wait(0.08)
-			continue
-		end
-
 		ensureQuestActive(q)
 
+		-- Strict match for current quest enemy only (no fallback to random bosses/Saber Expert)
 		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
-		if not mob then
-			mob, mobRoot, mobHum = getNextEnemy(nil, false)
-		end
 
 		if mob and mobRoot and mobHum then
 			setStatus("Fighting: " .. mob.Name)
@@ -3175,7 +3092,7 @@ task.spawn(function()
 			if distToQuest > 35 then
 				setStatus("Moving: " .. q.QuestName)
 				moveTo(q.QuestPos * CFrame.new(0, 8, 6), function()
-					return not Config.Farming or getNextEnemy(q.EnemyName, false) ~= nil or getNextEnemy(nil, false) ~= nil
+					return not Config.Farming or getNextEnemy(q.EnemyName, false) ~= nil
 				end, 35)
 			else
 				setStatus("Waiting for spawn: " .. q.EnemyName)
