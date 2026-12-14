@@ -183,6 +183,14 @@ local Quests = {
 	{ MinLevel = 190, MaxLevel = 209, QuestName = "PrisonerQuest", QuestIndex = 1, EnemyName = "Prisoner", QuestPos = CFrame.new(5310, 0, 475) },
 	{ MinLevel = 175, MaxLevel = 189, QuestName = "SkyQuest", QuestIndex = 2, EnemyName = "Dark Master", QuestPos = CFrame.new(-4840, 718, -2620) },
 	{ MinLevel = 150, MaxLevel = 174, QuestName = "SkyQuest", QuestIndex = 1, EnemyName = "Sky Bandit", QuestPos = CFrame.new(-4840, 718, -2620) },
+	{ MinLevel = 120, MaxLevel = 149, QuestName = "DesertQuest", QuestIndex = 1, EnemyName = "Desert Bandit", QuestPos = CFrame.new(894, 7, 4390) },
+	{ MinLevel = 100, MaxLevel = 119, QuestName = "DesertQuest", QuestIndex = 2, EnemyName = "Desert Officer", QuestPos = CFrame.new(894, 7, 4390) },
+	{ MinLevel = 90, MaxLevel = 99, QuestName = "BuggyQuest1", QuestIndex = 2, EnemyName = "Brute", QuestPos = CFrame.new(-1140, 5, 4345) },
+	{ MinLevel = 60, MaxLevel = 89, QuestName = "BuggyQuest1", QuestIndex = 1, EnemyName = "Pirate", QuestPos = CFrame.new(-1140, 5, 4345) },
+	{ MinLevel = 30, MaxLevel = 59, QuestName = "JungleQuest", QuestIndex = 3, EnemyName = "Pirate", QuestPos = CFrame.new(-1598, 36, 153) },
+	{ MinLevel = 25, MaxLevel = 29, QuestName = "JungleQuest", QuestIndex = 2, EnemyName = "Gorilla", QuestPos = CFrame.new(-1598, 36, 153) },
+	{ MinLevel = 10, MaxLevel = 24, QuestName = "JungleQuest", QuestIndex = 1, EnemyName = "Monkey", QuestPos = CFrame.new(-1598, 36, 153) },
+	{ MinLevel = 1, MaxLevel = 9, QuestName = "BanditQuest1", QuestIndex = 1, EnemyName = "Bandit", QuestPos = CFrame.new(1060, 17, 1547) },
 }
 
 -- Key Landmarks & Puzzle Locations
@@ -610,7 +618,7 @@ local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 	zeroVelocity(root)
 
 	local startedAt = os.clock()
-	local timeout = maxSeconds or 18
+	local timeout = maxSeconds or 45
 
 	while RuntimeState.Running and not RuntimeState.CancelMoveFlag and (os.clock() - startedAt) < timeout do
 		local _, curRoot, curHum = getCharacterParts()
@@ -1053,7 +1061,7 @@ local function ensureQuestActive(q)
 				or Config.AutoTrial
 				or hasAnyQuestActive()
 				or getNextEnemy(q.EnemyName, false) ~= nil
-		end, 14)
+		end, 35)
 	end
 
 	fireCommFAsync("StartQuest", q.QuestName, q.QuestIndex)
@@ -1138,7 +1146,7 @@ local function tryAutoSecretQuest(fallbackQuest)
 		setStatus("Secret Target: " .. (targetPart.Parent and targetPart.Parent.Name or targetPart.Name))
 		local reached = moveTo(targetPart.CFrame * CFrame.new(0, 2, 3), function()
 			return not Config.Farming or not Config.AutoSecretQuest or not targetPart.Parent
-		end, 12)
+		end, 35)
 
 		if reached and promptOrClick then
 			if promptOrClick:IsA("ProximityPrompt") then
@@ -1278,7 +1286,7 @@ function MirageMoonModule.step()
 			setStatus("Moving to Mirage peak")
 			moveTo(peakCFrame, function()
 				return not Config.AutoMirageMove or Config.AutoTrial or not MirageMoonModule.findMirageIsland()
-			end, 15)
+			end, 35)
 		end
 	end
 end
@@ -1299,7 +1307,7 @@ function SwordQuestModule.stepCDK()
 			return true
 		end
 		setStatus("CDK: Moving to Crypt Master")
-		moveTo(Landmarks.CryptMaster, function() return not Config.AutoCDK end, 14)
+		moveTo(Landmarks.CryptMaster, function() return not Config.AutoCDK end, 35)
 		fireCommFAsync("CDKQuest", "Progress", "Good")
 		fireCommFAsync("CDKQuest", "Progress", "Evil")
 		task.wait(0.4)
@@ -1333,7 +1341,7 @@ function SwordQuestModule.stepCDK()
 		setStatus("CDK: Moving to Quest Zone")
 		moveTo(q.QuestPos * CFrame.new(0, 4, 8), function()
 			return not Config.AutoCDK or getNextEnemy(nil, false) ~= nil
-		end, 14)
+		end, 35)
 		return true
 	end
 
@@ -1346,7 +1354,7 @@ function SwordQuestModule.stepCDK()
 	end
 
 	setStatus("CDK: Crypt Master & Quest Check")
-	moveTo(Landmarks.CryptMaster, function() return not Config.AutoCDK end, 14)
+	moveTo(Landmarks.CryptMaster, function() return not Config.AutoCDK end, 35)
 	fireCommFAsync("CDKQuest", "Progress", "Good")
 	fireCommFAsync("CDKQuest", "Progress", "Evil")
 	task.wait(0.4)
@@ -1381,7 +1389,7 @@ function SwordQuestModule.stepTTK()
 			setStatus("TTK: Moving to Farm Zone")
 			moveTo(q.QuestPos * CFrame.new(0, 4, 8), function()
 				return not Config.AutoTTK or getNextEnemy(nil, false) ~= nil
-			end, 14)
+			end, 35)
 			return true
 		end
 	end
@@ -1464,7 +1472,7 @@ function BountyModule.step()
 	equipWeapon()
 	moveTo(targetRoot.CFrame * CFrame.new(0, 6, 4), function()
 		return not Config.AutoBounty or not targetRoot.Parent or targetHum.Health <= 0
-	end, 10)
+	end, 25)
 
 	setCharacterNoclip(true)
 	local huntStart = os.clock()
@@ -1537,7 +1545,7 @@ function RaidAndFruitModule.stepFruitMastery()
 		setStatus("Fruit Mastery: Moving to enemies")
 		moveTo(q.QuestPos * CFrame.new(0, 4, 8), function()
 			return not Config.AutoFruitMastery or getNextEnemy(nil, false) ~= nil
-		end, 14)
+		end, 35)
 	end
 
 	return true
@@ -1552,13 +1560,13 @@ function EventModule.stepRaceUnlock()
 	local stepName = Config.RaceUnlockStep
 	if stepName == "1. Sealed King & Great Tree" then
 		setStatus("V4 Step 1: Sealed King")
-		moveTo(Landmarks.SealedKingTablet, function() return not Config.AutoUnlockRaceV4 end, 12)
+		moveTo(Landmarks.SealedKingTablet, function() return not Config.AutoUnlockRaceV4 end, 35)
 		if not Config.AutoUnlockRaceV4 then return true end
 		setStatus("V4 Step 1: Great Tree Top")
-		moveTo(Landmarks.GreatTreeTop, function() return not Config.AutoUnlockRaceV4 end, 12)
+		moveTo(Landmarks.GreatTreeTop, function() return not Config.AutoUnlockRaceV4 end, 35)
 		if not Config.AutoUnlockRaceV4 then return true end
 		setStatus("V4 Step 1: Temple of Time")
-		moveTo(Landmarks.TempleOfTime, function() return not Config.AutoUnlockRaceV4 end, 12)
+		moveTo(Landmarks.TempleOfTime, function() return not Config.AutoUnlockRaceV4 end, 35)
 		task.wait(0.4)
 	elseif stepName == "2. Mirage Moon Resonance" then
 		local mirage = MirageMoonModule.findMirageIsland()
@@ -1566,7 +1574,7 @@ function EventModule.stepRaceUnlock()
 			local peak = MirageMoonModule.getHighestPoint(mirage)
 			if peak then
 				setStatus("V4 Step 2: Mirage Peak")
-				moveTo(peak, function() return not Config.AutoUnlockRaceV4 end, 14)
+				moveTo(peak, function() return not Config.AutoUnlockRaceV4 end, 35)
 				pressKey(Enum.KeyCode.T)
 			end
 		else
@@ -1575,7 +1583,7 @@ function EventModule.stepRaceUnlock()
 		end
 	else
 		setStatus("V4 Step 3: Temple Trial Door")
-		moveTo(Config.TrialDoorCFrame, function() return not Config.AutoUnlockRaceV4 end, 14)
+		moveTo(Config.TrialDoorCFrame, function() return not Config.AutoUnlockRaceV4 end, 35)
 		task.wait(0.4)
 	end
 
@@ -1596,7 +1604,7 @@ function EventModule.stepTrial()
 		setStatus("Trial: Moving to Temple")
 		moveTo(Config.TrialDoorCFrame, function()
 			return not Config.AutoTrial
-		end, 14)
+		end, 35)
 	end
 
 	local mob, mobRoot, mobHum = getNextEnemy(nil, false)
@@ -1747,7 +1755,7 @@ function ESPModule.stepAutoChest()
 	setStatus("Auto Chest: " .. chest.Name)
 	moveTo(part.CFrame + Vector3.new(0, 1.5, 0), function()
 		return not Config.AutoChest or not chest.Parent or not part.Parent
-	end, 12)
+	end, 35)
 	task.wait(0.15)
 	return true
 end
@@ -1765,7 +1773,7 @@ function ESPModule.handleFruit(inst)
 		setStatus("Collecting " .. inst.Name)
 		moveTo(part.CFrame + Vector3.new(0, 2, 0), function()
 			return not Config.AutoCollectFruit or not inst.Parent
-		end, 14)
+		end, 35)
 	end
 end
 
@@ -3058,7 +3066,7 @@ task.spawn(function()
 				setStatus("Moving: " .. q.QuestName)
 				moveTo(q.QuestPos * CFrame.new(0, 8, 6), function()
 					return not Config.Farming or getNextEnemy(q.EnemyName, false) ~= nil or getNextEnemy(nil, false) ~= nil
-				end, 16)
+				end, 35)
 			else
 				setStatus("Waiting for spawn: " .. q.EnemyName)
 				task.wait(0.4)
