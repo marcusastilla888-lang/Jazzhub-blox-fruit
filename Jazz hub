@@ -25,7 +25,7 @@ local Config = {
 	-- Tab 1: Auto Farm
 	Farming = false,
 	AutoSecretQuest = true,
-	AutoSeaSwitch = true,
+	AutoSeaSwitch = false,
 	AutoHaki = true,
 	BringMobs = true,
 	HitboxEnabled = true,
@@ -109,14 +109,16 @@ local RuntimeState = {
 
 -- Anti-AFK
 player.Idled:Connect(function()
-	VirtualUser:CaptureController()
-	VirtualUser:ClickButton2(Vector2.new())
+	pcall(function()
+		VirtualUser:CaptureController()
+		VirtualUser:ClickButton2(Vector2.new())
+	end)
 end)
 
 -- Quest Progression Table (Highest -> Lowest)
 local Quests = {
 	-- THIRD SEA (Lv. 1500+)
-	{ MinLevel = 2550, MaxLevel = 3000, QuestName = "TikiQuest3", QuestIndex = 1, EnemyName = "Serpent Hunter", QuestPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2550, MaxLevel = 3200, QuestName = "TikiQuest3", QuestIndex = 1, EnemyName = "Serpent Hunter", QuestPos = CFrame.new(-16540, 105, -170) },
 	{ MinLevel = 2500, MaxLevel = 2549, QuestName = "TikiQuest2", QuestIndex = 2, EnemyName = "Sun-kissed Warrior", QuestPos = CFrame.new(-16540, 105, -170) },
 	{ MinLevel = 2475, MaxLevel = 2499, QuestName = "TikiQuest2", QuestIndex = 1, EnemyName = "Isle Champion", QuestPos = CFrame.new(-16540, 105, -170) },
 	{ MinLevel = 2450, MaxLevel = 2474, QuestName = "TikiQuest1", QuestIndex = 2, EnemyName = "Island Boy", QuestPos = CFrame.new(-16540, 105, -170) },
@@ -251,7 +253,7 @@ local function notify(title, text)
 		StarterGui:SetCore("SendNotification", {
 			Title = title,
 			Text = text,
-			Duration = 4,
+			Duration = 3,
 		})
 	end)
 end
@@ -278,7 +280,7 @@ local function isValidKey(key)
 end
 
 local function setStatus(msg)
-	RuntimeState.StatusText = msg
+	RuntimeState.StatusText = tostring(msg or "Ready")
 end
 
 local function getCharacterParts()
@@ -312,7 +314,7 @@ local function zeroVelocity(root)
 	end)
 end
 
--- Hitbox Module (Redz-style Punch / Combat Hitbox)
+-- Hitbox Module (Punch / Combat Hitbox)
 local HitboxModule = {}
 
 function HitboxModule.resetAll()
@@ -381,9 +383,30 @@ local function getCommF()
 end
 
 local function invokeCommF(...)
+	local args = { ... }
 	local commF = getCommF()
 	if not commF then return false, nil end
-	return pcall(commF.InvokeServer, commF, ...)
+	local done = false
+	local okRes, valRes = false, nil
+	task.spawn(function()
+		okRes, valRes = pcall(commF.InvokeServer, commF, table.unpack(args))
+		done = true
+	end)
+	local startT = os.clock()
+	while not done and (os.clock() - startT) < 1.2 do
+		task.wait(0.05)
+	end
+	return okRes, valRes
+end
+
+local function fireCommFAsync(...)
+	local args = { ... }
+	task.spawn(function()
+		local commF = getCommF()
+		if commF then
+			pcall(commF.InvokeServer, commF, table.unpack(args))
+		end
+	end)
 end
 
 local function getLevel()
@@ -410,35 +433,31 @@ local function getRecommendedSea(lvl)
 end
 
 local function getCurrentSea()
-	local map = Workspace:FindFirstChild("Map")
-	if map then
-		if map:FindFirstChild("TikiOutpost") or map:FindFirstChild("Turtle") or map:FindFirstChild("Castle") then
-			return 3
+	local ok, sea = pcall(function()
+		local map = Workspace:FindFirstChild("Map")
+		if map then
+			if map:FindFirstChild("TikiOutpost") or map:FindFirstChild("Turtle") or map:FindFirstChild("Castle") or map:FindFirstChild("Submerged") then
+				return 3
+			end
+			if map:FindFirstChild("Dressrosa") or map:FindFirstChild("Cafe") or map:FindFirstChild("SnowMountain") then
+				return 2
+			end
+			if map:FindFirstChild("MarineStarter") or map:FindFirstChild("Jungle") or map:FindFirstChild("Prison") then
+				return 1
+			end
 		end
-		if map:FindFirstChild("Dressrosa") or map:FindFirstChild("Cafe") or map:FindFirstChild("SnowMountain") then
-			return 2
+		local _, root = getCharacterParts()
+		if root then
+			if root.Position.Z < -11000 or root.Position.X < -11000 or root.Position.Y > 12000 then
+				return 3
+			end
+			if root.Position.Z > 25000 or (root.Position.X > -7500 and root.Position.X < 6500 and root.Position.Z < -3000) then
+				return 2
+			end
 		end
-		if map:FindFirstChild("MarineStarter") or map:FindFirstChild("Jungle") or map:FindFirstChild("Prison") then
-			return 1
-		end
-	end
-	return 0
-end
-
-local function tryTravelToSea(targetSea)
-	if (os.clock() - RuntimeState.LastSeaTravelAt) < 10 then
-		return false
-	end
-	RuntimeState.LastSeaTravelAt = os.clock()
-
-	local remoteName = (targetSea == 3 and "TravelZou")
-		or (targetSea == 2 and "TravelDressrosa")
-		or "TravelMain"
-
-	setStatus("Traveling to Sea " .. tostring(targetSea) .. "...")
-	notify("Jazz hub Sea Switch", "Requesting travel to Sea " .. tostring(targetSea) .. "...")
-	invokeCommF(remoteName)
-	return true
+		return 0
+	end)
+	return ok and sea or 0
 end
 
 local function getBestQuest()
@@ -475,23 +494,19 @@ local function getSecretQuestInfo()
 	local gui = player:FindFirstChild("PlayerGui")
 	if not gui then return false, nil end
 
-	local bannerDetected = false
 	local activeSecretText = nil
-
 	for _, desc in ipairs(gui:GetDescendants()) do
 		if desc:IsA("TextLabel") and desc.Visible then
 			local raw = desc.Text or ""
 			local lower = string.lower(raw)
-			if string.find(lower, "secret level", 1, true) or string.find(lower, "secret quest", 1, true) or string.find(lower, "hidden quest", 1, true) then
-				bannerDetected = true
-				if string.find(lower, "defeat", 1, true) or string.find(lower, "/", 1, true) or string.find(lower, "quest", 1, true) then
-					activeSecretText = raw
-				end
+			if (string.find(lower, "secret level", 1, true) or string.find(lower, "secret quest", 1, true) or string.find(lower, "hidden quest", 1, true))
+				and (string.find(lower, "defeat", 1, true) or string.find(lower, "/", 1, true)) then
+				activeSecretText = raw
 			end
 		end
 	end
 
-	return bannerDetected or (activeSecretText ~= nil), activeSecretText
+	return activeSecretText ~= nil, activeSecretText
 end
 
 local function findSecretTarget()
@@ -502,14 +517,14 @@ local function findSecretTarget()
 	local bestPromptOrClick = nil
 	local bestDist = math.huge
 
-	for _, container in ipairs({ Workspace:FindFirstChild("NPCs"), Workspace:FindFirstChild("Map"), Workspace }) do
+	for _, container in ipairs({ Workspace:FindFirstChild("NPCs"), Workspace:FindFirstChild("Map") }) do
 		if container then
 			for _, desc in ipairs(container:GetDescendants()) do
 				if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
 					local parent = desc.Parent
 					local anc = desc:FindFirstAncestorWhichIsA("Model") or parent
 					local nameCheck = string.lower((anc and anc.Name or "") .. " " .. (parent and parent.Name or "") .. " " .. (desc.ObjectText or "") .. " " .. (desc.ActionText or ""))
-					if string.find(nameCheck, "secret", 1, true) or string.find(nameCheck, "hidden", 1, true) or string.find(nameCheck, "mystery", 1, true) then
+					if string.find(nameCheck, "secret", 1, true) or string.find(nameCheck, "hidden", 1, true) then
 						local part = nil
 						if parent and parent:IsA("BasePart") then
 							part = parent
@@ -548,18 +563,16 @@ local function tryEntranceTeleport(targetCFrame)
 		return false
 	end
 
-	local ok = invokeCommF("requestEntrance", targetCFrame.Position)
-	if ok then
-		task.wait(0.25)
-		local _, afterRoot = getCharacterParts()
-		if afterRoot and (afterRoot.Position - targetCFrame.Position).Magnitude < dist * 0.5 then
-			return true
-		end
+	fireCommFAsync("requestEntrance", targetCFrame.Position)
+	task.wait(0.2)
+	local _, afterRoot = getCharacterParts()
+	if afterRoot and (afterRoot.Position - targetCFrame.Position).Magnitude < dist * 0.5 then
+		return true
 	end
 	return false
 end
 
-local function moveTo(targetCFrame, cancelCondition)
+local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 	local _, root, hum = getCharacterParts()
 	if not root or not hum or hum.Health <= 0 then return false end
 
@@ -572,7 +585,10 @@ local function moveTo(targetCFrame, cancelCondition)
 	setCharacterNoclip(true)
 	zeroVelocity(root)
 
-	while RuntimeState.Running and not RuntimeState.CancelMoveFlag do
+	local startedAt = os.clock()
+	local timeout = maxSeconds or 18
+
+	while RuntimeState.Running and not RuntimeState.CancelMoveFlag and (os.clock() - startedAt) < timeout do
 		local _, curRoot, curHum = getCharacterParts()
 		if not curRoot or not curHum or curHum.Health <= 0 then
 			setCharacterNoclip(false)
@@ -585,7 +601,7 @@ local function moveTo(targetCFrame, cancelCondition)
 
 		local toTarget = targetCFrame.Position - curRoot.Position
 		local dist = toTarget.Magnitude
-		if dist <= 4 then
+		if dist <= 5 then
 			curRoot.CFrame = targetCFrame
 			zeroVelocity(curRoot)
 			setCharacterNoclip(false)
@@ -593,7 +609,7 @@ local function moveTo(targetCFrame, cancelCondition)
 		end
 
 		local dt = RunService.Heartbeat:Wait()
-		local speed = math.max(Config.TweenSpeed, 40)
+		local speed = math.max(Config.TweenSpeed, 60)
 		local stepDist = math.min(dist, speed * dt)
 		local nextPos = curRoot.Position + (toTarget.Unit * stepDist)
 		curRoot.CFrame = CFrame.lookAt(nextPos, targetCFrame.Position)
@@ -716,7 +732,7 @@ local function getToolCategory(tool)
 	if tip == "blox fruit" or string.find(tip, "fruit") or string.find(name, "fruit") then
 		return "Blox Fruit"
 	end
-	if tip == "sword" or string.find(tip, "sword") or string.find(name, "katana") or string.find(name, "cutlass") or string.find(name, "blade") or string.find(name, " saber") or name == "saber" then
+	if tip == "sword" or string.find(tip, "sword") or string.find(name, "katana") or string.find(name, "cutlass") or string.find(name, "blade") or name == "saber" then
 		return "Sword"
 	end
 	if tip == "melee" or tip == "fighting style" or string.find(tip, "fight") then
@@ -757,7 +773,6 @@ local function equipSpecificTool(toolName)
 				return equipToolInstance(item)
 			end
 		end
-		return false
 	end
 
 	local current = char:FindFirstChildOfClass("Tool")
@@ -803,16 +818,6 @@ local function equipByCategoryAndName(category, preferredName)
 		end
 	end
 
-	if cleanName ~= "" then
-		for _, container in ipairs({ char, backpack }) do
-			for _, item in ipairs(container:GetChildren()) do
-				if item:IsA("Tool") and string.find(string.lower(item.Name), string.lower(cleanName), 1, true) then
-					return equipToolInstance(item)
-				end
-			end
-		end
-	end
-
 	if wantedCat ~= "Auto / Any" then
 		for _, container in ipairs({ char, backpack }) do
 			for _, item in ipairs(container:GetChildren()) do
@@ -841,15 +846,38 @@ end
 local function hasToolInInventory(toolName)
 	local char = player.Character
 	local backpack = player:FindFirstChild("Backpack")
-	if char and char:FindFirstChild(toolName) then return true end
-	if backpack and backpack:FindFirstChild(toolName) then return true end
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if item:IsA("Tool") and string.find(string.lower(item.Name), string.lower(toolName), 1, true) then
+				return true
+			end
+		end
+	end
+	if backpack then
+		for _, item in ipairs(backpack:GetChildren()) do
+			if item:IsA("Tool") and string.find(string.lower(item.Name), string.lower(toolName), 1, true) then
+				return true
+			end
+		end
+	end
 	return false
 end
 
 local function getToolMastery(toolName)
 	local char = player.Character
 	local backpack = player:FindFirstChild("Backpack")
-	local tool = (char and char:FindFirstChild(toolName)) or (backpack and backpack:FindFirstChild(toolName))
+	local tool = nil
+	for _, container in ipairs({ char, backpack }) do
+		if container then
+			for _, item in ipairs(container:GetChildren()) do
+				if item:IsA("Tool") and string.find(string.lower(item.Name), string.lower(toolName), 1, true) then
+					tool = item
+					break
+				end
+			end
+		end
+		if tool then break end
+	end
 	if not tool then return 0 end
 	local levelVal = tool:FindFirstChild("Level")
 	if levelVal and (levelVal:IsA("IntValue") or levelVal:IsA("NumberValue")) then
@@ -891,7 +919,7 @@ end
 local function pressKey(keyCode)
 	pcall(function()
 		VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
-		task.wait(0.03)
+		task.wait(0.025)
 		VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
 	end)
 end
@@ -927,7 +955,7 @@ local function triggerAttack()
 
 	pcall(function()
 		VirtualInputManager:SendMouseButtonEvent(clickPos.X, clickPos.Y, 0, true, game, 1)
-		task.wait(0.025)
+		task.wait(0.02)
 		VirtualInputManager:SendMouseButtonEvent(clickPos.X, clickPos.Y, 0, false, game, 1)
 	end)
 
@@ -952,7 +980,7 @@ local function castFruitSkills(patternName)
 		local kc = keyMap[token]
 		if kc then
 			pressKey(kc)
-			task.wait(0.05)
+			task.wait(0.04)
 		end
 	end
 end
@@ -964,7 +992,7 @@ local function ensureQuestActive(q)
 		return
 	end
 
-	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 2.5 then
+	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 2.0 then
 		return
 	end
 	RuntimeState.LastQuestAttemptAt = os.clock()
@@ -972,17 +1000,17 @@ local function ensureQuestActive(q)
 	local _, root, hum = getCharacterParts()
 	if not root or not hum or hum.Health <= 0 then return end
 
-	if (root.Position - q.QuestPos.Position).Magnitude > 14 then
+	if (root.Position - q.QuestPos.Position).Magnitude > 18 then
 		setStatus("Quest NPC: " .. q.QuestName)
 		moveTo(q.QuestPos * CFrame.new(0, 2, 3), function()
 			local _, r, h = getCharacterParts()
 			return (not r or not h or h.Health <= 0) or not Config.Farming or Config.AutoTrial or hasAnyQuestActive()
-		end)
+		end, 12)
 	end
 
-	invokeCommF("StartQuest", q.QuestName, q.QuestIndex)
+	fireCommFAsync("StartQuest", q.QuestName, q.QuestIndex)
 	RuntimeState.ActiveQuestName = q.QuestName
-	task.wait(0.15)
+	task.wait(0.1)
 end
 
 local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterForBring, isFruit)
@@ -991,8 +1019,9 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 	if not initRoot or not initHum or initHum.Health <= 0 then return end
 
 	setCharacterNoclip(true)
+	local loopStart = os.clock()
 
-	while RuntimeState.Running and mob.Parent and mobHum.Health > 0 do
+	while RuntimeState.Running and mob.Parent and mobHum.Health > 0 and (os.clock() - loopStart) < 25 do
 		if stopCondition and stopCondition() then
 			break
 		end
@@ -1025,48 +1054,44 @@ end
 local function tryAutoSecretQuest(fallbackQuest)
 	if not Config.AutoSecretQuest then return false end
 
-	local hasSecret, secretText = getSecretQuestInfo()
+	local _, secretText = getSecretQuestInfo()
 	local targetPart, promptOrClick = findSecretTarget()
 
-	if not hasSecret and not targetPart then
+	if not secretText and not targetPart then
 		return false
-	end
-
-	if (os.clock() - RuntimeState.LastSecretNotifyAt) > 15 then
-		RuntimeState.LastSecretNotifyAt = os.clock()
-		notify("Secret Level Quest", secretText or "Secret level objective detected.")
 	end
 
 	if secretText and (string.find(string.lower(secretText), "defeat", 1, true) or string.find(string.lower(secretText), "/", 1, true)) then
 		local mob, mobRoot, mobHum = getNextEnemy(fallbackQuest and fallbackQuest.EnemyName or nil, false) or getNextEnemy(nil, false)
 		if mob and mobRoot and mobHum then
-			setStatus("Secret Quest Fight: " .. mob.Name)
+			setStatus("Secret Fight: " .. mob.Name)
 			farmTargetLoop(mob, mobRoot, mobHum, function()
 				return not Config.Farming or not Config.AutoSecretQuest
 			end, nil, false)
 			return true
 		end
+		return false
 	end
 
-	if targetPart and (os.clock() - RuntimeState.LastSecretAttemptAt) >= 4 then
+	if targetPart and (os.clock() - RuntimeState.LastSecretAttemptAt) >= 5 then
 		RuntimeState.LastSecretAttemptAt = os.clock()
-		setStatus("Secret Quest: " .. (targetPart.Parent and targetPart.Parent.Name or targetPart.Name))
-		moveTo(targetPart.CFrame * CFrame.new(0, 2, 3), function()
+		setStatus("Secret Target: " .. (targetPart.Parent and targetPart.Parent.Name or targetPart.Name))
+		local reached = moveTo(targetPart.CFrame * CFrame.new(0, 2, 3), function()
 			return not Config.Farming or not Config.AutoSecretQuest or not targetPart.Parent
-		end)
+		end, 12)
 
-		if promptOrClick then
+		if reached and promptOrClick then
 			if promptOrClick:IsA("ProximityPrompt") then
 				pcall(function() fireproximityprompt(promptOrClick) end)
 				pressKey(Enum.KeyCode.E)
 			elseif promptOrClick:IsA("ClickDetector") then
 				pcall(function() fireclickdetector(promptOrClick) end)
 			end
+			fireCommFAsync("StartSecretQuest")
+			fireCommFAsync("SecretQuest", "Start")
+			task.wait(0.25)
+			return true
 		end
-		invokeCommF("StartSecretQuest")
-		invokeCommF("SecretQuest", "Start")
-		task.wait(0.35)
-		return true
 	end
 
 	return false
@@ -1110,7 +1135,7 @@ function PlayerUtilityModule.step()
 	if Config.AutoHaki then
 		local hasBuso = char:FindFirstChild("HasBuso") or char:GetAttribute("HasBuso")
 		if not hasBuso then
-			invokeCommF("Buso")
+			fireCommFAsync("Buso")
 		end
 		local kenDodges = char:GetAttribute("KenDodges")
 		local kenObj = char:FindFirstChild("Ken") or char:FindFirstChild("Observation")
@@ -1127,7 +1152,7 @@ function PlayerUtilityModule.step()
 		local data = player:FindFirstChild("Data")
 		local points = data and data:FindFirstChild("Points")
 		if points and (points:IsA("IntValue") or points:IsA("NumberValue")) and points.Value > 0 then
-			invokeCommF("AddPoint", Config.StatPriority, 1)
+			fireCommFAsync("AddPoint", Config.StatPriority, 1)
 		end
 	end
 end
@@ -1193,7 +1218,7 @@ function MirageMoonModule.step()
 			setStatus("Moving to Mirage peak")
 			moveTo(peakCFrame, function()
 				return not Config.AutoMirageMove or Config.AutoTrial or not MirageMoonModule.findMirageIsland()
-			end)
+			end, 15)
 		end
 	end
 end
@@ -1204,88 +1229,113 @@ local SwordQuestModule = {}
 function SwordQuestModule.stepCDK()
 	if not Config.AutoCDK or not RuntimeState.Running then return false end
 
-	local hasYama = hasToolInInventory("Yama")
-	local hasTushita = hasToolInInventory("Tushita")
-	if not hasYama or not hasTushita then
-		setStatus("CDK: Missing Yama or Tushita")
-		task.wait(1)
+	local stage = Config.CDKStage
+	if stage == "Cursed Skeleton" then
+		local skel, skelRoot, skelHum = getNextEnemy("Cursed Skeleton", false) or getNextEnemy(nil, false)
+		if skel and skelRoot and skelHum then
+			equipSpecificTool("Yama")
+			setStatus("CDK: Fighting " .. skel.Name)
+			farmTargetLoop(skel, skelRoot, skelHum, function() return not Config.AutoCDK end, "Cursed Skeleton", false)
+			return true
+		end
+		setStatus("CDK: Moving to Crypt Master")
+		moveTo(Landmarks.CryptMaster, function() return not Config.AutoCDK end, 14)
+		fireCommFAsync("CDKQuest", "Progress", "Good")
+		fireCommFAsync("CDKQuest", "Progress", "Evil")
+		task.wait(0.4)
 		return true
 	end
 
-	local yamaMast = getToolMastery("Yama")
-	local tushitaMast = getToolMastery("Tushita")
-	if yamaMast < 350 or tushitaMast < 350 then
-		local targetSword = (yamaMast < 350) and "Yama" or "Tushita"
+	local targetSword = nil
+	if stage == "Yama Trials" then
+		targetSword = "Yama"
+	elseif stage == "Tushita Trials" then
+		targetSword = "Tushita"
+	else
+		local yamaMast = getToolMastery("Yama")
+		local tushitaMast = getToolMastery("Tushita")
+		if hasToolInInventory("Yama") and yamaMast < 350 then
+			targetSword = "Yama"
+		elseif hasToolInInventory("Tushita") and tushitaMast < 350 then
+			targetSword = "Tushita"
+		end
+	end
+
+	if targetSword then
 		equipSpecificTool(targetSword)
 		local q = getBestQuest()
 		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false) or getNextEnemy(nil, false)
 		if mob and mobRoot and mobHum then
-			setStatus(string.format("CDK Mastery (%s: %d/350)", targetSword, getToolMastery(targetSword)))
-			farmTargetLoop(mob, mobRoot, mobHum, function()
-				return not Config.AutoCDK or getToolMastery(targetSword) >= 350
-			end, q.EnemyName, false)
-		else
-			moveTo(q.QuestPos * CFrame.new(0, 4, 8), function()
-				return not Config.AutoCDK or getNextEnemy(q.EnemyName, false) ~= nil
-			end)
+			setStatus(string.format("CDK Grind (%s: %d)", targetSword, getToolMastery(targetSword)))
+			farmTargetLoop(mob, mobRoot, mobHum, function() return not Config.AutoCDK end, q.EnemyName, false)
+			return true
 		end
+		setStatus("CDK: Moving to Quest Zone")
+		moveTo(q.QuestPos * CFrame.new(0, 4, 8), function()
+			return not Config.AutoCDK or getNextEnemy(nil, false) ~= nil
+		end, 14)
 		return true
 	end
 
-	local skel, skelRoot, skelHum = getNextEnemy("Cursed Skeleton", false)
-	if skel and skelRoot and skelHum then
+	local fallbackMob, fallbackRoot, fallbackHum = getNextEnemy(nil, false)
+	if fallbackMob and fallbackRoot and fallbackHum then
 		equipSpecificTool("Yama")
-		setStatus("CDK: Fighting Cursed Skeleton")
-		farmTargetLoop(skel, skelRoot, skelHum, function()
-			return not Config.AutoCDK
-		end, "Cursed Skeleton", false)
+		setStatus("CDK: Farming " .. fallbackMob.Name)
+		farmTargetLoop(fallbackMob, fallbackRoot, fallbackHum, function() return not Config.AutoCDK end, nil, false)
 		return true
 	end
 
-	setStatus("CDK: Moving to Crypt Master")
-	moveTo(Landmarks.CryptMaster, function()
-		return not Config.AutoCDK
-	end)
-	invokeCommF("CDKQuest", "Progress", "Good")
-	invokeCommF("CDKQuest", "Progress", "Evil")
-	task.wait(1)
+	setStatus("CDK: Crypt Master & Quest Check")
+	moveTo(Landmarks.CryptMaster, function() return not Config.AutoCDK end, 14)
+	fireCommFAsync("CDKQuest", "Progress", "Good")
+	fireCommFAsync("CDKQuest", "Progress", "Evil")
+	task.wait(0.4)
 	return true
 end
 
 function SwordQuestModule.stepTTK()
 	if not Config.AutoTTK or not RuntimeState.Running then return false end
 
-	local ttkSwords = { "Saishi", "Oroshi", "Shizu" }
 	if Config.TTKMode == "Check Sword Dealer" then
-		setStatus("TTK: Checking Legendary Sword Dealer")
-		invokeCommF("LegendarySwordDealer", "1")
-		invokeCommF("LegendarySwordDealer", "2")
-		invokeCommF("LegendarySwordDealer", "3")
-		task.wait(1.5)
+		setStatus("TTK: Checking Sword Dealer")
+		fireCommFAsync("LegendarySwordDealer", "1")
+		fireCommFAsync("LegendarySwordDealer", "2")
+		fireCommFAsync("LegendarySwordDealer", "3")
+		task.wait(0.6)
 		return true
 	end
 
+	local ttkSwords = { "Saishi", "Oroshi", "Shizu" }
 	for _, swordName in ipairs(ttkSwords) do
 		if hasToolInInventory(swordName) and getToolMastery(swordName) < 300 then
 			equipSpecificTool(swordName)
 			local q = getBestQuest()
 			local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false) or getNextEnemy(nil, false)
 			if mob and mobRoot and mobHum then
-				setStatus(string.format("TTK Mastery (%s: %d/300)", swordName, getToolMastery(swordName)))
+				setStatus(string.format("TTK (%s: %d/300)", swordName, getToolMastery(swordName)))
 				farmTargetLoop(mob, mobRoot, mobHum, function()
 					return not Config.AutoTTK or getToolMastery(swordName) >= 300
 				end, q.EnemyName, false)
-			else
-				moveTo(q.QuestPos * CFrame.new(0, 4, 8), function()
-					return not Config.AutoTTK or getNextEnemy(q.EnemyName, false) ~= nil
-				end)
+				return true
 			end
+			setStatus("TTK: Moving to Farm Zone")
+			moveTo(q.QuestPos * CFrame.new(0, 4, 8), function()
+				return not Config.AutoTTK or getNextEnemy(nil, false) ~= nil
+			end, 14)
 			return true
 		end
 	end
 
-	setStatus("TTK: Ready for Mysterious Man ($2M)")
-	task.wait(1)
+	local mob, mobRoot, mobHum = getNextEnemy(nil, false)
+	if mob and mobRoot and mobHum then
+		equipWeapon()
+		setStatus("TTK: Farming " .. mob.Name)
+		farmTargetLoop(mob, mobRoot, mobHum, function() return not Config.AutoTTK end, nil, false)
+	else
+		setStatus("TTK: Checking Sword Dealer")
+		fireCommFAsync("LegendarySwordDealer", "1")
+		task.wait(0.4)
+	end
 	return true
 end
 
@@ -1296,26 +1346,32 @@ function BountyModule.getTargetPlayer()
 	local _, myRoot = getCharacterParts()
 	if not myRoot then return nil, nil, nil end
 
-	local bestPlr, bestRoot, bestHum = nil, nil, nil
+	local namedPlr, namedRoot, namedHum = nil, nil, nil
+	local nearestPlr, nearestRoot, nearestHum = nil, nil, nil
 	local bestDist = math.huge
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= player and plr.Character then
-			local matchesName = (Config.TargetPlayer == "Nearest Player" or plr.Name == Config.TargetPlayer or plr.DisplayName == Config.TargetPlayer)
 			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
 			local root = plr.Character:FindFirstChild("HumanoidRootPart")
 			local hasForceField = plr.Character:FindFirstChildOfClass("ForceField") ~= nil
-			if matchesName and hum and root and hum.Health > 0 and not hasForceField then
+			if hum and root and hum.Health > 0 and not hasForceField then
 				local dist = (myRoot.Position - root.Position).Magnitude
 				if dist < bestDist then
 					bestDist = dist
-					bestPlr, bestRoot, bestHum = plr, root, hum
+					nearestPlr, nearestRoot, nearestHum = plr, root, hum
+				end
+				if Config.TargetPlayer ~= "Nearest Player" and (plr.Name == Config.TargetPlayer or plr.DisplayName == Config.TargetPlayer) then
+					namedPlr, namedRoot, namedHum = plr, root, hum
 				end
 			end
 		end
 	end
 
-	return bestPlr, bestRoot, bestHum
+	if namedPlr then
+		return namedPlr, namedRoot, namedHum
+	end
+	return nearestPlr, nearestRoot, nearestHum
 end
 
 function BountyModule.step()
@@ -1323,6 +1379,7 @@ function BountyModule.step()
 
 	local _, myRoot, myHum = getCharacterParts()
 	if not myRoot or not myHum then
+		setStatus("Bounty: Waiting for character")
 		task.wait(0.25)
 		return true
 	end
@@ -1332,14 +1389,14 @@ function BountyModule.step()
 		setStatus(string.format("Bounty: Low HP (%.0f%%) Evading", healthPct))
 		myRoot.CFrame = myRoot.CFrame + Vector3.new(0, 120, 0)
 		zeroVelocity(myRoot)
-		task.wait(0.4)
+		task.wait(0.35)
 		return true
 	end
 
 	local targetPlr, targetRoot, targetHum = BountyModule.getTargetPlayer()
 	if not targetPlr or not targetRoot or not targetHum then
-		setStatus("Bounty: Scanning for valid target")
-		task.wait(0.5)
+		setStatus("Bounty: No valid target in server")
+		task.wait(0.45)
 		return true
 	end
 
@@ -1347,12 +1404,13 @@ function BountyModule.step()
 	equipWeapon()
 	moveTo(targetRoot.CFrame * CFrame.new(0, 6, 4), function()
 		return not Config.AutoBounty or not targetRoot.Parent or targetHum.Health <= 0
-	end)
+	end, 10)
 
 	setCharacterNoclip(true)
-	while Config.AutoBounty and RuntimeState.Running and targetRoot.Parent and targetHum.Health > 0 do
+	local huntStart = os.clock()
+	while Config.AutoBounty and RuntimeState.Running and targetRoot.Parent and targetHum.Health > 0 and (os.clock() - huntStart) < 15 do
 		local _, curRoot, curHum = getCharacterParts()
-		if not curRoot or not curHum then break end
+		if not curRoot or not curHum or curHum.Health <= 0 then break end
 		if ((curHum.Health / math.max(curHum.MaxHealth, 1)) * 100) <= Config.BountySafeHealthPct then
 			break
 		end
@@ -1376,7 +1434,8 @@ function RaidAndFruitModule.stepRaid()
 	if not Config.AutoRaid or not RuntimeState.Running then return false end
 
 	if Config.AutoBuyChip and (os.clock() - RuntimeState.LastChipBoughtAt) >= 4 then
-		invokeCommF("RaidsNpc", "Select", Config.SelectedRaid)
+		fireCommFAsync("RaidsNpc", "Select", Config.SelectedRaid)
+		fireCommFAsync("RaidsNpc", "Awaken")
 		RuntimeState.LastChipBoughtAt = os.clock()
 	end
 
@@ -1388,8 +1447,8 @@ function RaidAndFruitModule.stepRaid()
 			return not Config.AutoRaid
 		end, nil, false)
 	else
-		setStatus("Raid (" .. Config.SelectedRaid .. "): Next island / waiting")
-		task.wait(0.35)
+		setStatus("Raid (" .. Config.SelectedRaid .. "): Scanning enemies")
+		task.wait(0.3)
 	end
 
 	return true
@@ -1401,30 +1460,24 @@ function RaidAndFruitModule.stepFruitMastery()
 	local fruitTool = findFruitTool()
 	if not fruitTool then
 		setStatus("Fruit Mastery: No fruit tool found")
-		task.wait(1)
+		task.wait(0.6)
 		return true
 	end
 
 	local currentMast = getToolMastery(fruitTool.Name)
-	if currentMast >= Config.TargetFruitMastery then
-		setStatus(string.format("Fruit Mastery Done (%s: %d)", fruitTool.Name, currentMast))
-		task.wait(1)
-		return true
-	end
-
 	equipToolInstance(fruitTool)
 	local q = getBestQuest()
 	local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false) or getNextEnemy(nil, false)
 	if mob and mobRoot and mobHum then
 		setStatus(string.format("Fruit Mastery (%s: %d/%d)", fruitTool.Name, currentMast, Config.TargetFruitMastery))
 		farmTargetLoop(mob, mobRoot, mobHum, function()
-			return not Config.AutoFruitMastery or getToolMastery(fruitTool.Name) >= Config.TargetFruitMastery
+			return not Config.AutoFruitMastery
 		end, q.EnemyName, true)
 	else
-		setStatus("Fruit Mastery: Moving to quest zone")
+		setStatus("Fruit Mastery: Moving to enemies")
 		moveTo(q.QuestPos * CFrame.new(0, 4, 8), function()
-			return not Config.AutoFruitMastery or getNextEnemy(q.EnemyName, false) ~= nil
-		end)
+			return not Config.AutoFruitMastery or getNextEnemy(nil, false) ~= nil
+		end, 14)
 	end
 
 	return true
@@ -1438,30 +1491,32 @@ function EventModule.stepRaceUnlock()
 
 	local stepName = Config.RaceUnlockStep
 	if stepName == "1. Sealed King & Great Tree" then
-		setStatus("V4 Unlock: Sealed King -> Great Tree")
-		moveTo(Landmarks.SealedKingTablet, function() return not Config.AutoUnlockRaceV4 end)
+		setStatus("V4 Step 1: Sealed King")
+		moveTo(Landmarks.SealedKingTablet, function() return not Config.AutoUnlockRaceV4 end, 12)
+		if not Config.AutoUnlockRaceV4 then return true end
+		setStatus("V4 Step 1: Great Tree Top")
+		moveTo(Landmarks.GreatTreeTop, function() return not Config.AutoUnlockRaceV4 end, 12)
+		if not Config.AutoUnlockRaceV4 then return true end
+		setStatus("V4 Step 1: Temple of Time")
+		moveTo(Landmarks.TempleOfTime, function() return not Config.AutoUnlockRaceV4 end, 12)
 		task.wait(0.4)
-		moveTo(Landmarks.GreatTreeTop, function() return not Config.AutoUnlockRaceV4 end)
-		task.wait(0.4)
-		moveTo(Landmarks.TempleOfTime, function() return not Config.AutoUnlockRaceV4 end)
-		task.wait(1)
 	elseif stepName == "2. Mirage Moon Resonance" then
 		local mirage = MirageMoonModule.findMirageIsland()
 		if mirage then
 			local peak = MirageMoonModule.getHighestPoint(mirage)
 			if peak then
-				setStatus("V4 Unlock: Mirage Peak Resonance")
-				moveTo(peak, function() return not Config.AutoUnlockRaceV4 end)
+				setStatus("V4 Step 2: Mirage Peak")
+				moveTo(peak, function() return not Config.AutoUnlockRaceV4 end, 14)
 				pressKey(Enum.KeyCode.T)
 			end
 		else
-			setStatus("V4 Unlock: Waiting for Mirage Island")
-			task.wait(1)
+			setStatus("V4 Step 2: No Mirage Island")
+			task.wait(0.5)
 		end
 	else
-		setStatus("V4 Unlock: Moving to Temple Lever/Door")
-		moveTo(Config.TrialDoorCFrame, function() return not Config.AutoUnlockRaceV4 end)
-		task.wait(1)
+		setStatus("V4 Step 3: Temple Trial Door")
+		moveTo(Config.TrialDoorCFrame, function() return not Config.AutoUnlockRaceV4 end, 14)
+		task.wait(0.4)
 	end
 
 	return true
@@ -1477,29 +1532,23 @@ function EventModule.stepTrial()
 		return true
 	end
 
-	if (root.Position - Config.TrialDoorCFrame.Position).Magnitude > 15 then
-		setStatus("Moving to Trial Door")
+	if (root.Position - Config.TrialDoorCFrame.Position).Magnitude > 20 then
+		setStatus("Trial: Moving to Temple")
 		moveTo(Config.TrialDoorCFrame, function()
 			return not Config.AutoTrial
-		end)
-	end
-
-	if not MirageMoonModule.isFullMoon() then
-		setStatus("Trial: Waiting for Full Moon")
-		task.wait(1)
-		return true
+		end, 14)
 	end
 
 	local mob, mobRoot, mobHum = getNextEnemy(nil, false)
 	if mob and mobRoot and mobHum then
-		setStatus("Trial: Clearing " .. mob.Name)
+		setStatus("Trial: Fighting " .. mob.Name)
 		equipWeapon()
 		farmTargetLoop(mob, mobRoot, mobHum, function()
 			return not Config.AutoTrial
 		end, nil, false)
 	else
-		setStatus("Trial: Waiting for targets")
-		task.wait(0.25)
+		setStatus(MirageMoonModule.isFullMoon() and "Trial: Full Moon - Scanning" or "Trial: Scanning targets")
+		task.wait(0.3)
 	end
 
 	return true
@@ -1519,14 +1568,15 @@ function EventModule.stepSeaEvents()
 				setStatus("Sea Event: " .. target.Name)
 				equipWeapon()
 				setCharacterNoclip(true)
-				while Config.AutoSeaEvents and RuntimeState.Running and target.Parent and (not hum or hum.Health > 0) do
+				local sStart = os.clock()
+				while Config.AutoSeaEvents and RuntimeState.Running and target.Parent and (not hum or hum.Health > 0) and (os.clock() - sStart) < 25 do
 					local _, myRoot, myHum = getCharacterParts()
 					if not myRoot or not myHum or myHum.Health <= 0 or not root.Parent then break end
 					HitboxModule.applyToEnemies()
 					myRoot.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 18, 0), root.Position)
 					zeroVelocity(myRoot)
 					triggerAttack()
-					task.wait(0.1)
+					task.wait(0.09)
 				end
 				setCharacterNoclip(false)
 				HitboxModule.resetAll()
@@ -1626,7 +1676,7 @@ function ESPModule.stepAutoChest()
 
 	local chest, part = getNearestChest()
 	if not chest or not part then
-		setStatus("Auto Chest: Scanning workspace")
+		setStatus("Auto Chest: No chests found")
 		task.wait(0.4)
 		return true
 	end
@@ -1634,8 +1684,8 @@ function ESPModule.stepAutoChest()
 	setStatus("Auto Chest: " .. chest.Name)
 	moveTo(part.CFrame + Vector3.new(0, 1.5, 0), function()
 		return not Config.AutoChest or not chest.Parent or not part.Parent
-	end)
-	task.wait(0.2)
+	end, 12)
+	task.wait(0.15)
 	return true
 end
 
@@ -1652,7 +1702,7 @@ function ESPModule.handleFruit(inst)
 		setStatus("Collecting " .. inst.Name)
 		moveTo(part.CFrame + Vector3.new(0, 2, 0), function()
 			return not Config.AutoCollectFruit or not inst.Parent
-		end)
+		end, 14)
 	end
 end
 
@@ -2005,7 +2055,6 @@ loadKeyUI = function()
 		end
 	end)
 
-	-- Dragging for Key Window
 	local dragging = false
 	local dragStart, startPos
 	header.InputBegan:Connect(function(input)
@@ -2048,7 +2097,6 @@ createJazzHub = function(config)
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = parentGui
 
-	-- Floating Open / Close Tab Pill
 	local openCloseTab = Instance.new("TextButton")
 	openCloseTab.Name = "OpenCloseTab"
 	openCloseTab.Size = UDim2.new(0, 134, 0, 32)
@@ -2066,7 +2114,6 @@ createJazzHub = function(config)
 	pillStroke.Thickness = 1.2
 	pillStroke.Parent = openCloseTab
 
-	-- Main Window
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Name = "MainFrame"
 	mainFrame.Size = UDim2.new(0, 560, 0, 375)
@@ -2082,7 +2129,6 @@ createJazzHub = function(config)
 	mainStroke.Thickness = 1
 	mainStroke.Parent = mainFrame
 
-	-- Top Header
 	local header = Instance.new("Frame")
 	header.Name = "Header"
 	header.Size = UDim2.new(1, 0, 0, 40)
@@ -2143,7 +2189,6 @@ createJazzHub = function(config)
 	closeBtn.Parent = header
 	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
-	-- Scrollable Left Sidebar
 	local sidebar = Instance.new("ScrollingFrame")
 	sidebar.Name = "Sidebar"
 	sidebar.Size = UDim2.new(0, 148, 1, -48)
@@ -2167,7 +2212,6 @@ createJazzHub = function(config)
 	sidePad.PaddingRight = UDim.new(0, 6)
 	sidePad.Parent = sidebar
 
-	-- Right Content Area
 	local contentArea = Instance.new("Frame")
 	contentArea.Name = "ContentArea"
 	contentArea.Size = UDim2.new(1, -170, 1, -48)
@@ -2227,7 +2271,6 @@ createJazzHub = function(config)
 		return page
 	end
 
-	-- UI Element Builders
 	local function addSection(page, text, order)
 		local lbl = Instance.new("TextLabel")
 		lbl.LayoutOrder = order
@@ -2511,18 +2554,28 @@ createJazzHub = function(config)
 
 	-- Tab 2: Auto CDK / TTK
 	addSection(itemsPage, "Cursed Dual Katana (CDK)", 1)
-	addToggle(itemsPage, "Auto CDK Mastery & Puzzle", "AutoCDK", 2)
+	addToggle(itemsPage, "Auto CDK Mastery & Puzzle", "AutoCDK", 2, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "CDK ON" or "Idle")
+	end)
 	addCycleOption(itemsPage, "CDK Focus", "CDKStage", { "Auto Detect", "Yama Trials", "Tushita Trials", "Cursed Skeleton" }, 3)
 	addButton(itemsPage, "Move to Crypt Master", 4, function()
+		setStatus("Moving: Crypt Master")
 		moveTo(Landmarks.CryptMaster)
 	end)
 	addSection(itemsPage, "True Triple Katana (TTK)", 5)
-	addToggle(itemsPage, "Auto TTK Mastery / Dealer", "AutoTTK", 6)
+	addToggle(itemsPage, "Auto TTK Mastery / Dealer", "AutoTTK", 6, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "TTK ON" or "Idle")
+	end)
 	addCycleOption(itemsPage, "TTK Mode", "TTKMode", { "Mastery Grind", "Check Sword Dealer" }, 7)
 
 	-- Tab 3: Auto Bounty
 	addSection(bountyPage, "Bounty / Honor Hunt", 1)
-	addToggle(bountyPage, "Auto Bounty Hunt", "AutoBounty", 2)
+	addToggle(bountyPage, "Auto Bounty Hunt", "AutoBounty", 2, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "Bounty ON" or "Idle")
+	end)
 	addDynamicDropdown(bountyPage, "Player Target", "TargetPlayer", function()
 		local list = { "Nearest Player" }
 		for _, plr in ipairs(Players:GetPlayers()) do
@@ -2536,7 +2589,10 @@ createJazzHub = function(config)
 
 	-- Tab 4: Auto Race
 	addSection(racePage, "Race Unlock & Awakening", 1)
-	addToggle(racePage, "Auto Unlock Race V4 Steps", "AutoUnlockRaceV4", 2)
+	addToggle(racePage, "Auto Unlock Race V4 Steps", "AutoUnlockRaceV4", 2, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "V4 Unlock ON" or "Idle")
+	end)
 	addCycleOption(racePage, "V4 Unlock Step", "RaceUnlockStep", {
 		"1. Sealed King & Great Tree",
 		"2. Mirage Moon Resonance",
@@ -2545,59 +2601,82 @@ createJazzHub = function(config)
 	addToggle(racePage, "Race V4 Auto-Awaken (100%)", "AutoAwakenV4", 4)
 	addToggle(racePage, "Mirage & Full Moon Watcher", "WatchMirageAndMoon", 5)
 	addToggle(racePage, "Auto Move to Mirage Peak", "AutoMirageMove", 6)
-	addToggle(racePage, "Temple of Time Trial Loop", "AutoTrial", 7)
+	addToggle(racePage, "Temple of Time Trial Loop", "AutoTrial", 7, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "Trial ON" or "Idle")
+	end)
 	addSection(racePage, "Race Evolution Remotes", 8)
 	addButton(racePage, "Check Race V2 (Alchemist)", 9, function()
-		invokeCommF("Alchemist", "1")
-		invokeCommF("Alchemist", "2")
+		fireCommFAsync("Alchemist", "1")
+		fireCommFAsync("Alchemist", "2")
+		notify("Race V2", "Sent Alchemist check.")
 	end)
 	addButton(racePage, "Check Race V3 (Arowe)", 10, function()
-		invokeCommF("Wenlocktoad", "1")
-		invokeCommF("Wenlocktoad", "2")
+		fireCommFAsync("Wenlocktoad", "1")
+		fireCommFAsync("Wenlocktoad", "2")
+		notify("Race V3", "Sent Wenlocktoad check.")
 	end)
 	addButton(racePage, "Reroll Race (3,000 Fragments)", 11, function()
-		invokeCommF("BlackbeardReward", "Reroll", "2")
+		fireCommFAsync("BlackbeardReward", "Reroll", "2")
+		notify("Race Reroll", "Sent race reroll request.")
 	end)
 
 	-- Tab 5: Auto Raid
 	addSection(raidPage, "Raid Automation", 1)
-	addToggle(raidPage, "Auto Raid Farm", "AutoRaid", 2)
+	addToggle(raidPage, "Auto Raid Farm", "AutoRaid", 2, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "Raid ON" or "Idle")
+	end)
 	addDynamicDropdown(raidPage, "Raid Type", "SelectedRaid", function()
 		return RaidTypes
 	end, 3)
 	addToggle(raidPage, "Auto Select / Buy Chip", "AutoBuyChip", 4)
 	addButton(raidPage, "Move to Raid Lab (Castle T3)", 5, function()
+		setStatus("Moving: Raid Lab T3")
 		moveTo(Landmarks.RaidLobbyThirdSea)
 	end)
 	addButton(raidPage, "Move to Raid Lab (Hot/Cold T2)", 6, function()
+		setStatus("Moving: Raid Lab T2")
 		moveTo(Landmarks.RaidLobbySecondSea)
 	end)
 
 	-- Tab 6: Fruit Mastery
 	addSection(fruitMastPage, "Devil Fruit Mastery Grind", 1)
-	addToggle(fruitMastPage, "Auto Fruit Mastery", "AutoFruitMastery", 2)
+	addToggle(fruitMastPage, "Auto Fruit Mastery", "AutoFruitMastery", 2, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "Fruit Mastery ON" or "Idle")
+	end)
 	addTextBoxRow(fruitMastPage, "Fruit Tool", "Blank = Auto Fruit", "FruitToolName", 3)
 	addCycleOption(fruitMastPage, "Target Mastery", "TargetFruitMastery", { 150, 250, 350, 500, 600 }, 4)
 	addCycleOption(fruitMastPage, "Skill Pattern", "FruitSkillPattern", { "Z-X-C-V", "Z-X-C", "Z-X-C-V-F", "Basic M1 Only" }, 5)
 
 	-- Tab 7: Sea & Boss
 	addSection(seaPage, "Boss & Sea Hunting", 1)
-	addToggle(seaPage, "Auto Hunt Boss", "AutoBoss", 2)
+	addToggle(seaPage, "Auto Hunt Boss", "AutoBoss", 2, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "Boss Hunt ON" or "Idle")
+	end)
 	addDynamicDropdown(seaPage, "Boss Target", "SelectedBoss", getAvailableBosses, 3)
-	addToggle(seaPage, "Auto Sea Beasts & Ships", "AutoSeaEvents", 4)
+	addToggle(seaPage, "Auto Sea Beasts & Ships", "AutoSeaEvents", 4, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "Sea Events ON" or "Idle")
+	end)
 
 	-- Tab 8: Fruits & ESP
 	addSection(espPage, "Chests, Fruits & ESP", 1)
-	addToggle(espPage, "Auto Chest Farm", "AutoChest", 2)
+	addToggle(espPage, "Auto Chest Farm", "AutoChest", 2, function(on)
+		RuntimeState.CancelMoveFlag = false
+		setStatus(on and "Auto Chest ON" or "Idle")
+	end)
 	addToggle(espPage, "Devil Fruit ESP", "FruitESP", 3, function(on)
-		if not on then ESPModule.clearAll() end
+		if not on then ESPModule.clearAll() else ESPModule.refreshPeriodic() end
 	end)
 	addToggle(espPage, "Auto Collect Fruits", "AutoCollectFruit", 4)
 	addToggle(espPage, "Player ESP", "PlayerESP", 5, function(on)
-		if not on then ESPModule.clearAll() end
+		if not on then ESPModule.clearAll() else ESPModule.refreshPeriodic() end
 	end)
 	addToggle(espPage, "Chest ESP", "ChestESP", 6, function(on)
-		if not on then ESPModule.clearAll() end
+		if not on then ESPModule.clearAll() else ESPModule.refreshPeriodic() end
 	end)
 	addButton(espPage, "Clear All ESP Tags", 7, function()
 		ESPModule.clearAll()
@@ -2613,10 +2692,12 @@ createJazzHub = function(config)
 	end
 	addSection(tpPage, "Remote Shop Actions", 20)
 	addButton(tpPage, "Roll Random Fruit (Cousin)", 21, function()
-		invokeCommF("Cousin", "Buy")
+		fireCommFAsync("Cousin", "Buy")
+		notify("Random Fruit", "Sent fruit roll request.")
 	end)
 	addButton(tpPage, "Refund Stats (Fragments)", 22, function()
-		invokeCommF("BlackbeardReward", "Refund", "2")
+		fireCommFAsync("BlackbeardReward", "Refund", "2")
+		notify("Stat Refund", "Sent stat refund request.")
 	end)
 
 	-- Tab 10: Settings
@@ -2636,12 +2717,10 @@ createJazzHub = function(config)
 		lockHub()
 	end)
 
-	-- Select first tab by default
 	pages["Auto Farm"].Visible = true
 	tabButtons["Auto Farm"].BackgroundColor3 = Color3.fromRGB(145, 72, 225)
 	tabButtons["Auto Farm"].TextColor3 = Color3.fromRGB(255, 255, 255)
 
-	-- Open / Close Tab + RightShift Shortcut
 	local hubVisible = true
 	local function setHubVisible(visible)
 		if not screenGui.Parent then return end
@@ -2662,7 +2741,6 @@ createJazzHub = function(config)
 		end
 	end)
 
-	-- Minimize
 	local minimized = false
 	minBtn.MouseButton1Click:Connect(function()
 		minimized = not minimized
@@ -2671,7 +2749,6 @@ createJazzHub = function(config)
 		TweenService:Create(mainFrame, TweenInfo.new(0.18, Enum.EasingStyle.Quad), { Size = targetSize }):Play()
 	end)
 
-	-- Close & Full Cleanup
 	closeBtn.MouseButton1Click:Connect(function()
 		RuntimeState.Running = false
 		config.Farming = false
@@ -2694,7 +2771,6 @@ createJazzHub = function(config)
 		screenGui:Destroy()
 	end)
 
-	-- Dragging
 	local dragging = false
 	local dragStart, startPos
 	header.InputBegan:Connect(function(input)
@@ -2735,7 +2811,7 @@ createJazzHub = function(config)
 				moonTag,
 				RuntimeState.StatusText
 			)
-			task.wait(0.35)
+			task.wait(0.3)
 		end
 	end)
 end
@@ -2756,7 +2832,7 @@ player.CharacterAdded:Connect(function()
 	if Config.Farming then
 		setStatus("Respawned...")
 	end
-	task.wait(0.4)
+	task.wait(0.35)
 	if isUnlocked then
 		PlayerUtilityModule.step()
 	end
@@ -2783,55 +2859,55 @@ task.spawn(function()
 
 		if Config.AutoTrial then
 			EventModule.stepTrial()
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoRaid then
 			RaidAndFruitModule.stepRaid()
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoFruitMastery then
 			RaidAndFruitModule.stepFruitMastery()
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoUnlockRaceV4 then
 			EventModule.stepRaceUnlock()
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoCDK then
 			SwordQuestModule.stepCDK()
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoTTK then
 			SwordQuestModule.stepTTK()
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoBounty then
 			BountyModule.step()
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoChest then
 			HitboxModule.resetAll()
 			ESPModule.stepAutoChest()
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoSeaEvents and EventModule.stepSeaEvents() then
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
@@ -2846,7 +2922,7 @@ task.spawn(function()
 				farmTargetLoop(boss, bossRoot, bossHum, function()
 					return not Config.AutoBoss
 				end, nil, false)
-				task.wait(0.1)
+				task.wait(0.08)
 				continue
 			else
 				HitboxModule.resetAll()
@@ -2864,35 +2940,41 @@ task.spawn(function()
 			continue
 		end
 
-		setStatus("Checking character...")
 		local _, myRoot, myHum = getCharacterParts()
 		if not myRoot or not myHum or myHum.Health <= 0 then
 			HitboxModule.resetAll()
 			setStatus("Waiting for respawn...")
-			task.wait(0.2)
+			task.wait(0.25)
 			continue
 		end
 
 		RuntimeState.CancelMoveFlag = false
 
-		setStatus("Checking sea...")
+		-- Non-blocking sea switch
 		local targetSea = getRecommendedSea(getLevel())
 		local currentSea = getCurrentSea()
 		if Config.AutoSeaSwitch and currentSea > 0 and currentSea < targetSea then
 			HitboxModule.resetAll()
-			tryTravelToSea(targetSea)
-			task.wait(0.8)
+			if (os.clock() - RuntimeState.LastSeaTravelAt) >= 10 then
+				RuntimeState.LastSeaTravelAt = os.clock()
+				local remoteName = (targetSea == 3 and "TravelZou") or (targetSea == 2 and "TravelDressrosa") or "TravelMain"
+				setStatus("Traveling to Sea " .. tostring(targetSea) .. "...")
+				fireCommFAsync(remoteName)
+			end
+			task.wait(0.4)
 			continue
 		end
 
 		local q = getBestQuest()
 		if tryAutoSecretQuest(q) then
-			task.wait(0.1)
+			task.wait(0.08)
 			continue
 		end
 
-		setStatus("Quest: " .. q.QuestName)
-		ensureQuestActive(q)
+		if not hasAnyQuestActive() then
+			setStatus("Quest: " .. q.QuestName)
+			ensureQuestActive(q)
+		end
 
 		setStatus("Finding: " .. q.EnemyName)
 		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
@@ -2902,7 +2984,7 @@ task.spawn(function()
 
 		if mob and mobRoot and mobHum then
 			equipWeapon()
-			setStatus("Fighting " .. mob.Name)
+			setStatus("Fighting: " .. mob.Name)
 			farmTargetLoop(mob, mobRoot, mobHum, function()
 				local latestQuest = getBestQuest()
 				return not Config.Farming
@@ -2912,11 +2994,16 @@ task.spawn(function()
 			end, q.EnemyName, false)
 		else
 			HitboxModule.resetAll()
-			setStatus("Scanning: " .. q.EnemyName)
-			if not hasAnyQuestActive() then
-				ensureQuestActive(q)
+			local distToIsland = (myRoot.Position - q.QuestPos.Position).Magnitude
+			if distToIsland > 45 then
+				setStatus("Moving: " .. q.QuestName)
+				moveTo(q.QuestPos * CFrame.new(0, 12, 0), function()
+					return not Config.Farming or getNextEnemy(nil, false) ~= nil
+				end, 14)
+			else
+				setStatus("Waiting for spawn: " .. q.EnemyName)
+				task.wait(0.3)
 			end
-			task.wait(0.35)
 		end
 
 		task.wait(0.08)
