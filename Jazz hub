@@ -314,6 +314,27 @@ local function zeroVelocity(root)
 	end)
 end
 
+local function ensureBodyGyroAndVelocity(root)
+	if not root or not root.Parent then return nil end
+	local bv = root:FindFirstChild("JazzHubHoverBV")
+	if not bv then
+		bv = Instance.new("BodyVelocity")
+		bv.Name = "JazzHubHoverBV"
+		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		bv.Velocity = Vector3.zero
+		bv.Parent = root
+	else
+		bv.Velocity = Vector3.zero
+	end
+	return bv
+end
+
+local function clearBodyHover(root)
+	if not root then return end
+	local bv = root:FindFirstChild("JazzHubHoverBV")
+	if bv then bv:Destroy() end
+end
+
 -- Hitbox Module (Punch / Combat Hitbox)
 local HitboxModule = {}
 
@@ -551,6 +572,8 @@ end
 local function cancelActiveMove()
 	RuntimeState.CancelMoveFlag = true
 	setCharacterNoclip(false)
+	local _, root = getCharacterParts()
+	clearBodyHover(root)
 end
 
 local function tryEntranceTeleport(targetCFrame)
@@ -583,6 +606,7 @@ local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 	if not root or not hum or hum.Health <= 0 then return false end
 
 	setCharacterNoclip(true)
+	ensureBodyGyroAndVelocity(root)
 	zeroVelocity(root)
 
 	local startedAt = os.clock()
@@ -591,19 +615,23 @@ local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 	while RuntimeState.Running and not RuntimeState.CancelMoveFlag and (os.clock() - startedAt) < timeout do
 		local _, curRoot, curHum = getCharacterParts()
 		if not curRoot or not curHum or curHum.Health <= 0 then
+			clearBodyHover(curRoot)
 			setCharacterNoclip(false)
 			return false
 		end
 		if cancelCondition and cancelCondition() then
+			clearBodyHover(curRoot)
 			setCharacterNoclip(false)
 			return false
 		end
 
+		ensureBodyGyroAndVelocity(curRoot)
 		local toTarget = targetCFrame.Position - curRoot.Position
 		local dist = toTarget.Magnitude
 		if dist <= 5 then
 			curRoot.CFrame = targetCFrame
 			zeroVelocity(curRoot)
+			clearBodyHover(curRoot)
 			setCharacterNoclip(false)
 			return true
 		end
@@ -616,6 +644,8 @@ local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 		zeroVelocity(curRoot)
 	end
 
+	local _, endRoot = getCharacterParts()
+	clearBodyHover(endRoot)
 	setCharacterNoclip(false)
 	return false
 end
@@ -839,7 +869,26 @@ local function equipByCategoryAndName(category, preferredName)
 	return false
 end
 
+local function shouldKeepCurrentTool(tool)
+	if not tool or not tool:IsA("Tool") then return false end
+	local wantedCat = Config.WeaponCategory or "Auto / Any"
+	local cleanName = string.match(Config.PreferredWeapon or "", "^%s*(.-)%s*$")
+	if wantedCat ~= "Auto / Any" and getToolCategory(tool) ~= wantedCat then
+		return false
+	end
+	if cleanName ~= "" and not string.find(string.lower(tool.Name), string.lower(cleanName), 1, true) then
+		return false
+	end
+	return true
+end
+
 local function equipWeapon()
+	local char, _, hum = getCharacterParts()
+	if not char or not hum or hum.Health <= 0 then return end
+	local current = char:FindFirstChildOfClass("Tool")
+	if current and shouldKeepCurrentTool(current) then
+		return
+	end
 	equipByCategoryAndName(Config.WeaponCategory, Config.PreferredWeapon)
 end
 
@@ -926,12 +975,14 @@ end
 
 -- Auto Click / Punch (Mobile + PC compatible)
 local function triggerAttack()
-	if (os.clock() - RuntimeState.LastAttackAt) < 0.085 then
+	if (os.clock() - RuntimeState.LastAttackAt) < 0.11 then
 		return
 	end
 	RuntimeState.LastAttackAt = os.clock()
 
-	HitboxModule.applyToEnemies()
+	if Config.HitboxEnabled then
+		HitboxModule.applyToEnemies()
+	end
 
 	local char, _, hum = getCharacterParts()
 	if not char or not hum or hum.Health <= 0 then return end
@@ -943,25 +994,17 @@ local function triggerAttack()
 		tool = char and char:FindFirstChildOfClass("Tool")
 	end
 
-	pcall(function()
-		if tool and tool:IsA("Tool") then
+	if tool and tool:IsA("Tool") then
+		pcall(function()
 			tool:Activate()
-		end
-	end)
-
-	local cam = Workspace.CurrentCamera
-	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-	local clickPos = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-
-	pcall(function()
-		VirtualInputManager:SendMouseButtonEvent(clickPos.X, clickPos.Y, 0, true, game, 1)
-		task.wait(0.02)
-		VirtualInputManager:SendMouseButtonEvent(clickPos.X, clickPos.Y, 0, false, game, 1)
-	end)
+		end)
+	end
 
 	pcall(function()
 		VirtualUser:CaptureController()
-		VirtualUser:ClickButton1(clickPos)
+		VirtualUser:Button1Down(Vector2.new(640, 360), Workspace.CurrentCamera.CFrame)
+		task.wait(0.02)
+		VirtualUser:Button1Up(Vector2.new(640, 360), Workspace.CurrentCamera.CFrame)
 	end)
 end
 
@@ -991,8 +1034,7 @@ local function ensureQuestActive(q)
 		RuntimeState.ActiveQuestName = q.QuestName
 		return
 	end
-
-	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 2.0 then
+	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 3.0 then
 		return
 	end
 	RuntimeState.LastQuestAttemptAt = os.clock()
@@ -1000,17 +1042,22 @@ local function ensureQuestActive(q)
 	local _, root, hum = getCharacterParts()
 	if not root or not hum or hum.Health <= 0 then return end
 
-	if (root.Position - q.QuestPos.Position).Magnitude > 18 then
+	-- Only travel to quest NPC if we don't already have matching enemies nearby
+	local nearbyMob = getNextEnemy(q.EnemyName, false)
+	if not nearbyMob and (root.Position - q.QuestPos.Position).Magnitude > 25 then
 		setStatus("Quest NPC: " .. q.QuestName)
-		moveTo(q.QuestPos * CFrame.new(0, 2, 3), function()
+		moveTo(q.QuestPos * CFrame.new(0, 2, 4), function()
 			local _, r, h = getCharacterParts()
-			return (not r or not h or h.Health <= 0) or not Config.Farming or Config.AutoTrial or hasAnyQuestActive()
-		end, 12)
+			return (not r or not h or h.Health <= 0)
+				or not Config.Farming
+				or Config.AutoTrial
+				or hasAnyQuestActive()
+				or getNextEnemy(q.EnemyName, false) ~= nil
+		end, 14)
 	end
 
 	fireCommFAsync("StartQuest", q.QuestName, q.QuestIndex)
 	RuntimeState.ActiveQuestName = q.QuestName
-	task.wait(0.1)
 end
 
 local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterForBring, isFruit)
@@ -1019,9 +1066,13 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 	if not initRoot or not initHum or initHum.Health <= 0 then return end
 
 	setCharacterNoclip(true)
-	local loopStart = os.clock()
+	ensureBodyGyroAndVelocity(initRoot)
+	if not isFruit then
+		equipWeapon()
+	end
 
-	while RuntimeState.Running and mob.Parent and mobHum.Health > 0 and (os.clock() - loopStart) < 25 do
+	local loopStart = os.clock()
+	while RuntimeState.Running and mob.Parent and mobHum.Health > 0 and (os.clock() - loopStart) < 30 do
 		if stopCondition and stopCondition() then
 			break
 		end
@@ -1030,23 +1081,32 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 			break
 		end
 
+		ensureBodyGyroAndVelocity(curRoot)
 		if not isFruit then
 			equipWeapon()
 		end
-		HitboxModule.applyToEnemies()
+		if Config.HitboxEnabled then
+			HitboxModule.applyToEnemies()
+		end
+
 		curRoot.CFrame = getCombatHoverCFrame(mobRoot, Config.HoverHeight)
 		zeroVelocity(curRoot)
+
 		if enemyFilterForBring then
 			bringNearbyMobs(enemyFilterForBring, mobRoot)
 		end
+
 		if isFruit then
 			castFruitSkills(Config.FruitSkillPattern)
 		else
 			triggerAttack()
 		end
-		task.wait(0.08)
+
+		task.wait(0.09)
 	end
 
+	local _, endRoot = getCharacterParts()
+	clearBodyHover(endRoot)
 	setCharacterNoclip(false)
 	HitboxModule.resetAll()
 end
@@ -1572,12 +1632,15 @@ function EventModule.stepSeaEvents()
 				while Config.AutoSeaEvents and RuntimeState.Running and target.Parent and (not hum or hum.Health > 0) and (os.clock() - sStart) < 25 do
 					local _, myRoot, myHum = getCharacterParts()
 					if not myRoot or not myHum or myHum.Health <= 0 or not root.Parent then break end
+					ensureBodyGyroAndVelocity(myRoot)
 					HitboxModule.applyToEnemies()
 					myRoot.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 18, 0), root.Position)
 					zeroVelocity(myRoot)
 					triggerAttack()
 					task.wait(0.09)
 				end
+				local _, endRoot = getCharacterParts()
+				clearBodyHover(endRoot)
 				setCharacterNoclip(false)
 				HitboxModule.resetAll()
 				return true
@@ -1975,6 +2038,7 @@ loadKeyUI = function()
 	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 	closeBtn.MouseButton1Click:Connect(function()
 		RuntimeState.Running = false
+		cancelActiveMove()
 		HitboxModule.resetAll()
 		screenGui:Destroy()
 	end)
@@ -2058,7 +2122,7 @@ loadKeyUI = function()
 	local dragging = false
 	local dragStart, startPos
 	header.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
 			dragStart = input.Position
 			startPos = keyFrame.Position
@@ -2829,6 +2893,8 @@ player.CharacterAdded:Connect(function()
 	RuntimeState.ActiveQuestName = nil
 	RuntimeState.LastQuestAttemptAt = 0
 	HitboxModule.resetAll()
+	local _, root = getCharacterParts()
+	clearBodyHover(root)
 	if Config.Farming then
 		setStatus("Respawned...")
 	end
@@ -2935,6 +3001,8 @@ task.spawn(function()
 		if not Config.Farming then
 			HitboxModule.resetAll()
 			setCharacterNoclip(false)
+			local _, curRoot = getCharacterParts()
+			clearBodyHover(curRoot)
 			setStatus("Idle")
 			task.wait(0.2)
 			continue
@@ -2971,38 +3039,29 @@ task.spawn(function()
 			continue
 		end
 
-		if not hasAnyQuestActive() then
-			setStatus("Quest: " .. q.QuestName)
-			ensureQuestActive(q)
-		end
+		ensureQuestActive(q)
 
-		setStatus("Finding: " .. q.EnemyName)
 		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
 		if not mob then
 			mob, mobRoot, mobHum = getNextEnemy(nil, false)
 		end
 
 		if mob and mobRoot and mobHum then
-			equipWeapon()
 			setStatus("Fighting: " .. mob.Name)
 			farmTargetLoop(mob, mobRoot, mobHum, function()
-				local latestQuest = getBestQuest()
-				return not Config.Farming
-					or Config.AutoTrial
-					or latestQuest.QuestName ~= q.QuestName
-					or latestQuest.QuestIndex ~= q.QuestIndex
+				return not Config.Farming or Config.AutoTrial
 			end, q.EnemyName, false)
 		else
 			HitboxModule.resetAll()
-			local distToIsland = (myRoot.Position - q.QuestPos.Position).Magnitude
-			if distToIsland > 45 then
+			local distToQuest = (myRoot.Position - q.QuestPos.Position).Magnitude
+			if distToQuest > 35 then
 				setStatus("Moving: " .. q.QuestName)
-				moveTo(q.QuestPos * CFrame.new(0, 12, 0), function()
-					return not Config.Farming or getNextEnemy(nil, false) ~= nil
-				end, 14)
+				moveTo(q.QuestPos * CFrame.new(0, 8, 6), function()
+					return not Config.Farming or getNextEnemy(q.EnemyName, false) ~= nil or getNextEnemy(nil, false) ~= nil
+				end, 16)
 			else
 				setStatus("Waiting for spawn: " .. q.EnemyName)
-				task.wait(0.3)
+				task.wait(0.4)
 			end
 		end
 
