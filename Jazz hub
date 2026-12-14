@@ -16,6 +16,8 @@ local KeyConfig = {
 	KeyLink = "https://lootdest.org/s?jr9kjF4t",
 	ValidKeys = { "Jazzhubkeynumber1" },
 	AutoCopyKey = true,
+	SaveFileName = "JazzHub_SavedKey.txt",
+	SavedKeyAttr = "JazzHubSavedKey",
 }
 
 local isUnlocked = false
@@ -52,7 +54,9 @@ local RedeemCodesList = {
 local Config = {
 	-- Tab 1: Auto Farm
 	Farming = false,
-	AutoSecretQuest = false, -- Off by default so it won't hijack normal level quests
+	AutoQuest = true, -- Move to quest NPC & take quest for target enemy
+	AutoAttack = true, -- Redz-style rapid auto attack
+	AutoSecretQuest = false,
 	AutoSeaSwitch = false,
 	AutoHaki = true,
 	BringMobs = true,
@@ -112,6 +116,7 @@ local Config = {
 	EntranceThresholdStuds = 3000,
 
 	-- Tab 10: Settings
+	AutoSaveKey = true,
 	TweenSpeed = 275,
 	V4Key = Enum.KeyCode.Y,
 	KenKey = Enum.KeyCode.E,
@@ -133,8 +138,9 @@ local RuntimeState = {
 	LastChipBoughtAt = 0,
 	LastSeaTravelAt = 0,
 	IsRedeemingCodes = false,
+	LastSavedKey = nil,
 	ESPInstances = {},
-	ExpandedParts = {}, -- [BasePart] = { Size = Vector3, CanCollide = boolean, Massless = boolean }
+	ExpandedParts = {},
 }
 
 -- Anti-AFK
@@ -148,79 +154,79 @@ end)
 -- Quest Progression Table (Highest -> Lowest)
 local Quests = {
 	-- THIRD SEA (Lv. 1500+)
-	{ MinLevel = 2550, MaxLevel = 3200, QuestName = "TikiQuest3", QuestIndex = 1, EnemyName = "Serpent Hunter", QuestPos = CFrame.new(-16540, 105, -170) },
-	{ MinLevel = 2500, MaxLevel = 2549, QuestName = "TikiQuest2", QuestIndex = 2, EnemyName = "Sun-kissed Warrior", QuestPos = CFrame.new(-16540, 105, -170) },
-	{ MinLevel = 2475, MaxLevel = 2499, QuestName = "TikiQuest2", QuestIndex = 1, EnemyName = "Isle Champion", QuestPos = CFrame.new(-16540, 105, -170) },
-	{ MinLevel = 2450, MaxLevel = 2474, QuestName = "TikiQuest1", QuestIndex = 2, EnemyName = "Island Boy", QuestPos = CFrame.new(-16540, 105, -170) },
-	{ MinLevel = 2425, MaxLevel = 2449, QuestName = "TikiQuest1", QuestIndex = 1, EnemyName = "Isle Outlaw", QuestPos = CFrame.new(-16540, 105, -170) },
-	{ MinLevel = 2350, MaxLevel = 2424, QuestName = "CandyQuest1", QuestIndex = 2, EnemyName = "Candy Rebel", QuestPos = CFrame.new(-1150, 15, -14445) },
-	{ MinLevel = 2300, MaxLevel = 2349, QuestName = "CandyQuest1", QuestIndex = 1, EnemyName = "Candy Pirate", QuestPos = CFrame.new(-1150, 15, -14445) },
-	{ MinLevel = 2250, MaxLevel = 2299, QuestName = "CakeQuest2", QuestIndex = 2, EnemyName = "Baking Staff", QuestPos = CFrame.new(-1925, 38, -12840) },
-	{ MinLevel = 2200, MaxLevel = 2249, QuestName = "CakeQuest2", QuestIndex = 1, EnemyName = "Head Baker", QuestPos = CFrame.new(-1925, 38, -12840) },
-	{ MinLevel = 2125, MaxLevel = 2199, QuestName = "CakeQuest1", QuestIndex = 2, EnemyName = "Cake Guard", QuestPos = CFrame.new(-2020, 38, -12025) },
-	{ MinLevel = 2075, MaxLevel = 2124, QuestName = "CakeQuest1", QuestIndex = 1, EnemyName = "Cookie Crafter", QuestPos = CFrame.new(-2020, 38, -12025) },
-	{ MinLevel = 2025, MaxLevel = 2074, QuestName = "HauntedQuest2", QuestIndex = 2, EnemyName = "Posessed Mummy", QuestPos = CFrame.new(-9515, 142, 5535) },
-	{ MinLevel = 2000, MaxLevel = 2024, QuestName = "HauntedQuest2", QuestIndex = 1, EnemyName = "Living Zombie", QuestPos = CFrame.new(-9515, 142, 5535) },
-	{ MinLevel = 1975, MaxLevel = 1999, QuestName = "HauntedQuest1", QuestIndex = 2, EnemyName = "Demonic Soul", QuestPos = CFrame.new(-9480, 142, 5565) },
-	{ MinLevel = 1950, MaxLevel = 1974, QuestName = "HauntedQuest1", QuestIndex = 1, EnemyName = "Reborn Skeleton", QuestPos = CFrame.new(-9480, 142, 5565) },
-	{ MinLevel = 1900, MaxLevel = 1949, QuestName = "DeepForestIsland3", QuestIndex = 2, EnemyName = "Jungle Pirate", QuestPos = CFrame.new(-13235, 332, -7625) },
-	{ MinLevel = 1850, MaxLevel = 1899, QuestName = "DeepForestIsland3", QuestIndex = 1, EnemyName = "Mythological Pirate", QuestPos = CFrame.new(-13235, 332, -7625) },
-	{ MinLevel = 1800, MaxLevel = 1849, QuestName = "DeepForestIsland2", QuestIndex = 2, EnemyName = "Forest Pirate", QuestPos = CFrame.new(-12680, 390, -9900) },
-	{ MinLevel = 1775, MaxLevel = 1799, QuestName = "DeepForestIsland2", QuestIndex = 1, EnemyName = "Fishman Raider", QuestPos = CFrame.new(-12680, 390, -9900) },
-	{ MinLevel = 1725, MaxLevel = 1774, QuestName = "MarineTreeIsland", QuestIndex = 2, EnemyName = "Marine Rear Admiral", QuestPos = CFrame.new(2180, 29, -6735) },
-	{ MinLevel = 1700, MaxLevel = 1724, QuestName = "MarineTreeIsland", QuestIndex = 1, EnemyName = "Marine Commodore", QuestPos = CFrame.new(2180, 29, -6735) },
-	{ MinLevel = 1625, MaxLevel = 1699, QuestName = "VenomCrewQuest", QuestIndex = 2, EnemyName = "Hydra Enforcer", QuestPos = CFrame.new(5205, 1004, 748) },
-	{ MinLevel = 1575, MaxLevel = 1624, QuestName = "VenomCrewQuest", QuestIndex = 1, EnemyName = "Dragon Crew Warrior", QuestPos = CFrame.new(5205, 1004, 748) },
-	{ MinLevel = 1525, MaxLevel = 1574, QuestName = "PiratePortQuest", QuestIndex = 2, EnemyName = "Pistol Billionaire", QuestPos = CFrame.new(-290, 44, 5580) },
-	{ MinLevel = 1500, MaxLevel = 1524, QuestName = "PiratePortQuest", QuestIndex = 1, EnemyName = "Pirate Millionaire", QuestPos = CFrame.new(-290, 44, 5580) },
+	{ MinLevel = 2550, MaxLevel = 3200, QuestName = "TikiQuest3", QuestIndex = 1, EnemyName = "Serpent Hunter", QuestPos = CFrame.new(-16540, 105, -170), MobPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2500, MaxLevel = 2549, QuestName = "TikiQuest2", QuestIndex = 2, EnemyName = "Sun-kissed Warrior", QuestPos = CFrame.new(-16540, 105, -170), MobPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2475, MaxLevel = 2499, QuestName = "TikiQuest2", QuestIndex = 1, EnemyName = "Isle Champion", QuestPos = CFrame.new(-16540, 105, -170), MobPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2450, MaxLevel = 2474, QuestName = "TikiQuest1", QuestIndex = 2, EnemyName = "Island Boy", QuestPos = CFrame.new(-16540, 105, -170), MobPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2425, MaxLevel = 2449, QuestName = "TikiQuest1", QuestIndex = 1, EnemyName = "Isle Outlaw", QuestPos = CFrame.new(-16540, 105, -170), MobPos = CFrame.new(-16540, 105, -170) },
+	{ MinLevel = 2350, MaxLevel = 2424, QuestName = "CandyQuest1", QuestIndex = 2, EnemyName = "Candy Rebel", QuestPos = CFrame.new(-1150, 15, -14445), MobPos = CFrame.new(-1150, 15, -14445) },
+	{ MinLevel = 2300, MaxLevel = 2349, QuestName = "CandyQuest1", QuestIndex = 1, EnemyName = "Candy Pirate", QuestPos = CFrame.new(-1150, 15, -14445), MobPos = CFrame.new(-1150, 15, -14445) },
+	{ MinLevel = 2250, MaxLevel = 2299, QuestName = "CakeQuest2", QuestIndex = 2, EnemyName = "Baking Staff", QuestPos = CFrame.new(-1925, 38, -12840), MobPos = CFrame.new(-1925, 38, -12840) },
+	{ MinLevel = 2200, MaxLevel = 2249, QuestName = "CakeQuest2", QuestIndex = 1, EnemyName = "Head Baker", QuestPos = CFrame.new(-1925, 38, -12840), MobPos = CFrame.new(-1925, 38, -12840) },
+	{ MinLevel = 2125, MaxLevel = 2199, QuestName = "CakeQuest1", QuestIndex = 2, EnemyName = "Cake Guard", QuestPos = CFrame.new(-2020, 38, -12025), MobPos = CFrame.new(-2020, 38, -12025) },
+	{ MinLevel = 2075, MaxLevel = 2124, QuestName = "CakeQuest1", QuestIndex = 1, EnemyName = "Cookie Crafter", QuestPos = CFrame.new(-2020, 38, -12025), MobPos = CFrame.new(-2020, 38, -12025) },
+	{ MinLevel = 2025, MaxLevel = 2074, QuestName = "HauntedQuest2", QuestIndex = 2, EnemyName = "Posessed Mummy", QuestPos = CFrame.new(-9515, 142, 5535), MobPos = CFrame.new(-9515, 142, 5535) },
+	{ MinLevel = 2000, MaxLevel = 2024, QuestName = "HauntedQuest2", QuestIndex = 1, EnemyName = "Living Zombie", QuestPos = CFrame.new(-9515, 142, 5535), MobPos = CFrame.new(-9515, 142, 5535) },
+	{ MinLevel = 1975, MaxLevel = 1999, QuestName = "HauntedQuest1", QuestIndex = 2, EnemyName = "Demonic Soul", QuestPos = CFrame.new(-9480, 142, 5565), MobPos = CFrame.new(-9480, 142, 5565) },
+	{ MinLevel = 1950, MaxLevel = 1974, QuestName = "HauntedQuest1", QuestIndex = 1, EnemyName = "Reborn Skeleton", QuestPos = CFrame.new(-9480, 142, 5565), MobPos = CFrame.new(-9480, 142, 5565) },
+	{ MinLevel = 1900, MaxLevel = 1949, QuestName = "DeepForestIsland3", QuestIndex = 2, EnemyName = "Jungle Pirate", QuestPos = CFrame.new(-13235, 332, -7625), MobPos = CFrame.new(-13235, 332, -7625) },
+	{ MinLevel = 1850, MaxLevel = 1899, QuestName = "DeepForestIsland3", QuestIndex = 1, EnemyName = "Mythological Pirate", QuestPos = CFrame.new(-13235, 332, -7625), MobPos = CFrame.new(-13235, 332, -7625) },
+	{ MinLevel = 1800, MaxLevel = 1849, QuestName = "DeepForestIsland2", QuestIndex = 2, EnemyName = "Forest Pirate", QuestPos = CFrame.new(-12680, 390, -9900), MobPos = CFrame.new(-12680, 390, -9900) },
+	{ MinLevel = 1775, MaxLevel = 1799, QuestName = "DeepForestIsland2", QuestIndex = 1, EnemyName = "Fishman Raider", QuestPos = CFrame.new(-12680, 390, -9900), MobPos = CFrame.new(-12680, 390, -9900) },
+	{ MinLevel = 1725, MaxLevel = 1774, QuestName = "MarineTreeIsland", QuestIndex = 2, EnemyName = "Marine Rear Admiral", QuestPos = CFrame.new(2180, 29, -6735), MobPos = CFrame.new(2180, 29, -6735) },
+	{ MinLevel = 1700, MaxLevel = 1724, QuestName = "MarineTreeIsland", QuestIndex = 1, EnemyName = "Marine Commodore", QuestPos = CFrame.new(2180, 29, -6735), MobPos = CFrame.new(2180, 29, -6735) },
+	{ MinLevel = 1625, MaxLevel = 1699, QuestName = "VenomCrewQuest", QuestIndex = 2, EnemyName = "Hydra Enforcer", QuestPos = CFrame.new(5205, 1004, 748), MobPos = CFrame.new(5205, 1004, 748) },
+	{ MinLevel = 1575, MaxLevel = 1624, QuestName = "VenomCrewQuest", QuestIndex = 1, EnemyName = "Dragon Crew Warrior", QuestPos = CFrame.new(5205, 1004, 748), MobPos = CFrame.new(5205, 1004, 748) },
+	{ MinLevel = 1525, MaxLevel = 1574, QuestName = "PiratePortQuest", QuestIndex = 2, EnemyName = "Pistol Billionaire", QuestPos = CFrame.new(-290, 44, 5580), MobPos = CFrame.new(-290, 44, 5580) },
+	{ MinLevel = 1500, MaxLevel = 1524, QuestName = "PiratePortQuest", QuestIndex = 1, EnemyName = "Pirate Millionaire", QuestPos = CFrame.new(-290, 44, 5580), MobPos = CFrame.new(-290, 44, 5580) },
 
 	-- SECOND SEA (Lv. 700 - 1499)
-	{ MinLevel = 1450, MaxLevel = 1499, QuestName = "ForgottenQuest", QuestIndex = 2, EnemyName = "Water Fighter", QuestPos = CFrame.new(-3055, 237, -10145) },
-	{ MinLevel = 1425, MaxLevel = 1449, QuestName = "ForgottenQuest", QuestIndex = 1, EnemyName = "Sea Soldier", QuestPos = CFrame.new(-3055, 237, -10145) },
-	{ MinLevel = 1375, MaxLevel = 1424, QuestName = "FrostQuest", QuestIndex = 2, EnemyName = "Snow Lurker", QuestPos = CFrame.new(5670, 28, -6485) },
-	{ MinLevel = 1350, MaxLevel = 1374, QuestName = "FrostQuest", QuestIndex = 1, EnemyName = "Arctic Warrior", QuestPos = CFrame.new(5670, 28, -6485) },
-	{ MinLevel = 1300, MaxLevel = 1349, QuestName = "ShipQuest2", QuestIndex = 2, EnemyName = "Ship Officer", QuestPos = CFrame.new(970, 125, 33245) },
-	{ MinLevel = 1275, MaxLevel = 1299, QuestName = "ShipQuest2", QuestIndex = 1, EnemyName = "Ship Steward", QuestPos = CFrame.new(970, 125, 33245) },
-	{ MinLevel = 1250, MaxLevel = 1274, QuestName = "ShipQuest1", QuestIndex = 2, EnemyName = "Ship Engineer", QuestPos = CFrame.new(1038, 125, 32910) },
-	{ MinLevel = 1200, MaxLevel = 1249, QuestName = "ShipQuest1", QuestIndex = 1, EnemyName = "Ship Deckhand", QuestPos = CFrame.new(1038, 125, 32910) },
-	{ MinLevel = 1175, MaxLevel = 1199, QuestName = "IceSideQuest", QuestIndex = 2, EnemyName = "Lava Pirate", QuestPos = CFrame.new(-6060, 16, -4905) },
-	{ MinLevel = 1100, MaxLevel = 1174, QuestName = "IceSideQuest", QuestIndex = 1, EnemyName = "Lab Subordinate", QuestPos = CFrame.new(-6060, 16, -4905) },
-	{ MinLevel = 1050, MaxLevel = 1099, QuestName = "SnowMountainQuest", QuestIndex = 2, EnemyName = "Winter Warrior", QuestPos = CFrame.new(605, 401, -5370) },
-	{ MinLevel = 1000, MaxLevel = 1049, QuestName = "SnowMountainQuest", QuestIndex = 1, EnemyName = "Snow Trooper", QuestPos = CFrame.new(605, 401, -5370) },
-	{ MinLevel = 975, MaxLevel = 999, QuestName = "ZombieQuest", QuestIndex = 2, EnemyName = "Vampire", QuestPos = CFrame.new(-5495, 48, -795) },
-	{ MinLevel = 950, MaxLevel = 974, QuestName = "ZombieQuest", QuestIndex = 1, EnemyName = "Zombie", QuestPos = CFrame.new(-5495, 48, -795) },
-	{ MinLevel = 900, MaxLevel = 949, QuestName = "MarineQuest3", QuestIndex = 2, EnemyName = "Marine Captain", QuestPos = CFrame.new(-2440, 73, -3215) },
-	{ MinLevel = 875, MaxLevel = 899, QuestName = "MarineQuest3", QuestIndex = 1, EnemyName = "Marine Lieutenant", QuestPos = CFrame.new(-2440, 73, -3215) },
-	{ MinLevel = 800, MaxLevel = 874, QuestName = "Area2Quest", QuestIndex = 2, EnemyName = "Factory Staff", QuestPos = CFrame.new(632, 73, 918) },
-	{ MinLevel = 775, MaxLevel = 799, QuestName = "Area2Quest", QuestIndex = 1, EnemyName = "Swan Pirate", QuestPos = CFrame.new(632, 73, 918) },
-	{ MinLevel = 725, MaxLevel = 774, QuestName = "Area1Quest", QuestIndex = 2, EnemyName = "Mercenary", QuestPos = CFrame.new(-425, 73, 1835) },
-	{ MinLevel = 700, MaxLevel = 724, QuestName = "Area1Quest", QuestIndex = 1, EnemyName = "Raider", QuestPos = CFrame.new(-425, 73, 1835) },
+	{ MinLevel = 1450, MaxLevel = 1499, QuestName = "ForgottenQuest", QuestIndex = 2, EnemyName = "Water Fighter", QuestPos = CFrame.new(-3055, 237, -10145), MobPos = CFrame.new(-3055, 237, -10145) },
+	{ MinLevel = 1425, MaxLevel = 1449, QuestName = "ForgottenQuest", QuestIndex = 1, EnemyName = "Sea Soldier", QuestPos = CFrame.new(-3055, 237, -10145), MobPos = CFrame.new(-3055, 237, -10145) },
+	{ MinLevel = 1375, MaxLevel = 1424, QuestName = "FrostQuest", QuestIndex = 2, EnemyName = "Snow Lurker", QuestPos = CFrame.new(5670, 28, -6485), MobPos = CFrame.new(5670, 28, -6485) },
+	{ MinLevel = 1350, MaxLevel = 1374, QuestName = "FrostQuest", QuestIndex = 1, EnemyName = "Arctic Warrior", QuestPos = CFrame.new(5670, 28, -6485), MobPos = CFrame.new(5670, 28, -6485) },
+	{ MinLevel = 1300, MaxLevel = 1349, QuestName = "ShipQuest2", QuestIndex = 2, EnemyName = "Ship Officer", QuestPos = CFrame.new(970, 125, 33245), MobPos = CFrame.new(970, 125, 33245) },
+	{ MinLevel = 1275, MaxLevel = 1299, QuestName = "ShipQuest2", QuestIndex = 1, EnemyName = "Ship Steward", QuestPos = CFrame.new(970, 125, 33245), MobPos = CFrame.new(970, 125, 33245) },
+	{ MinLevel = 1250, MaxLevel = 1274, QuestName = "ShipQuest1", QuestIndex = 2, EnemyName = "Ship Engineer", QuestPos = CFrame.new(1038, 125, 32910), MobPos = CFrame.new(1038, 125, 32910) },
+	{ MinLevel = 1200, MaxLevel = 1249, QuestName = "ShipQuest1", QuestIndex = 1, EnemyName = "Ship Deckhand", QuestPos = CFrame.new(1038, 125, 32910), MobPos = CFrame.new(1038, 125, 32910) },
+	{ MinLevel = 1175, MaxLevel = 1199, QuestName = "IceSideQuest", QuestIndex = 2, EnemyName = "Lava Pirate", QuestPos = CFrame.new(-6060, 16, -4905), MobPos = CFrame.new(-6060, 16, -4905) },
+	{ MinLevel = 1100, MaxLevel = 1174, QuestName = "IceSideQuest", QuestIndex = 1, EnemyName = "Lab Subordinate", QuestPos = CFrame.new(-6060, 16, -4905), MobPos = CFrame.new(-6060, 16, -4905) },
+	{ MinLevel = 1050, MaxLevel = 1099, QuestName = "SnowMountainQuest", QuestIndex = 2, EnemyName = "Winter Warrior", QuestPos = CFrame.new(605, 401, -5370), MobPos = CFrame.new(605, 401, -5370) },
+	{ MinLevel = 1000, MaxLevel = 1049, QuestName = "SnowMountainQuest", QuestIndex = 1, EnemyName = "Snow Trooper", QuestPos = CFrame.new(605, 401, -5370), MobPos = CFrame.new(605, 401, -5370) },
+	{ MinLevel = 975, MaxLevel = 999, QuestName = "ZombieQuest", QuestIndex = 2, EnemyName = "Vampire", QuestPos = CFrame.new(-5495, 48, -795), MobPos = CFrame.new(-5495, 48, -795) },
+	{ MinLevel = 950, MaxLevel = 974, QuestName = "ZombieQuest", QuestIndex = 1, EnemyName = "Zombie", QuestPos = CFrame.new(-5495, 48, -795), MobPos = CFrame.new(-5495, 48, -795) },
+	{ MinLevel = 900, MaxLevel = 949, QuestName = "MarineQuest3", QuestIndex = 2, EnemyName = "Marine Captain", QuestPos = CFrame.new(-2440, 73, -3215), MobPos = CFrame.new(-2440, 73, -3215) },
+	{ MinLevel = 875, MaxLevel = 899, QuestName = "MarineQuest3", QuestIndex = 1, EnemyName = "Marine Lieutenant", QuestPos = CFrame.new(-2440, 73, -3215), MobPos = CFrame.new(-2440, 73, -3215) },
+	{ MinLevel = 800, MaxLevel = 874, QuestName = "Area2Quest", QuestIndex = 2, EnemyName = "Factory Staff", QuestPos = CFrame.new(632, 73, 918), MobPos = CFrame.new(632, 73, 918) },
+	{ MinLevel = 775, MaxLevel = 799, QuestName = "Area2Quest", QuestIndex = 1, EnemyName = "Swan Pirate", QuestPos = CFrame.new(632, 73, 918), MobPos = CFrame.new(632, 73, 918) },
+	{ MinLevel = 725, MaxLevel = 774, QuestName = "Area1Quest", QuestIndex = 2, EnemyName = "Mercenary", QuestPos = CFrame.new(-425, 73, 1835), MobPos = CFrame.new(-425, 73, 1835) },
+	{ MinLevel = 700, MaxLevel = 724, QuestName = "Area1Quest", QuestIndex = 1, EnemyName = "Raider", QuestPos = CFrame.new(-425, 73, 1835), MobPos = CFrame.new(-425, 73, 1835) },
 
 	-- FIRST SEA (Lv. 1 - 699)
-	{ MinLevel = 650, MaxLevel = 699, QuestName = "FountainQuest", QuestIndex = 2, EnemyName = "Galley Captain", QuestPos = CFrame.new(5255, 39, 4050) },
-	{ MinLevel = 625, MaxLevel = 649, QuestName = "FountainQuest", QuestIndex = 1, EnemyName = "Galley Pirate", QuestPos = CFrame.new(5255, 39, 4050) },
-	{ MinLevel = 550, MaxLevel = 624, QuestName = "SkyExp2Quest", QuestIndex = 2, EnemyName = "Royal Soldier", QuestPos = CFrame.new(-7905, 5636, -1410) },
-	{ MinLevel = 525, MaxLevel = 549, QuestName = "SkyExp2Quest", QuestIndex = 1, EnemyName = "Royal Squad", QuestPos = CFrame.new(-7905, 5636, -1410) },
-	{ MinLevel = 475, MaxLevel = 524, QuestName = "SkyExp1Quest", QuestIndex = 2, EnemyName = "Shanda", QuestPos = CFrame.new(-7860, 5545, -380) },
-	{ MinLevel = 450, MaxLevel = 474, QuestName = "SkyExp1Quest", QuestIndex = 1, EnemyName = "God's Guard", QuestPos = CFrame.new(-4720, 845, -1950) },
-	{ MinLevel = 400, MaxLevel = 449, QuestName = "FishmanQuest", QuestIndex = 2, EnemyName = "Fishman Commando", QuestPos = CFrame.new(61122, 18, 1565) },
-	{ MinLevel = 375, MaxLevel = 399, QuestName = "FishmanQuest", QuestIndex = 1, EnemyName = "Fishman Warrior", QuestPos = CFrame.new(61122, 18, 1565) },
-	{ MinLevel = 325, MaxLevel = 374, QuestName = "MagmaQuest", QuestIndex = 2, EnemyName = "Military Spy", QuestPos = CFrame.new(-5315, 12, 8515) },
-	{ MinLevel = 300, MaxLevel = 324, QuestName = "MagmaQuest", QuestIndex = 1, EnemyName = "Military Soldier", QuestPos = CFrame.new(-5315, 12, 8515) },
-	{ MinLevel = 275, MaxLevel = 299, QuestName = "ColosseumQuest", QuestIndex = 2, EnemyName = "Gladiator", QuestPos = CFrame.new(-1575, 7, -2985) },
-	{ MinLevel = 250, MaxLevel = 274, QuestName = "ColosseumQuest", QuestIndex = 1, EnemyName = "Toga Warrior", QuestPos = CFrame.new(-1575, 7, -2985) },
-	{ MinLevel = 210, MaxLevel = 249, QuestName = "PrisonerQuest", QuestIndex = 2, EnemyName = "Dangerous Prisoner", QuestPos = CFrame.new(5310, 0, 475) },
-	{ MinLevel = 190, MaxLevel = 209, QuestName = "PrisonerQuest", QuestIndex = 1, EnemyName = "Prisoner", QuestPos = CFrame.new(5310, 0, 475) },
-	{ MinLevel = 175, MaxLevel = 189, QuestName = "SkyQuest", QuestIndex = 2, EnemyName = "Dark Master", QuestPos = CFrame.new(-4840, 718, -2620) },
-	{ MinLevel = 150, MaxLevel = 174, QuestName = "SkyQuest", QuestIndex = 1, EnemyName = "Sky Bandit", QuestPos = CFrame.new(-4840, 718, -2620) },
-	{ MinLevel = 120, MaxLevel = 149, QuestName = "DesertQuest", QuestIndex = 1, EnemyName = "Desert Bandit", QuestPos = CFrame.new(894, 7, 4390) },
-	{ MinLevel = 100, MaxLevel = 119, QuestName = "DesertQuest", QuestIndex = 2, EnemyName = "Desert Officer", QuestPos = CFrame.new(894, 7, 4390) },
-	{ MinLevel = 90, MaxLevel = 99, QuestName = "BuggyQuest1", QuestIndex = 2, EnemyName = "Brute", QuestPos = CFrame.new(-1140, 5, 4345) },
-	{ MinLevel = 60, MaxLevel = 89, QuestName = "BuggyQuest1", QuestIndex = 1, EnemyName = "Pirate", QuestPos = CFrame.new(-1140, 5, 4345) },
-	{ MinLevel = 30, MaxLevel = 59, QuestName = "JungleQuest", QuestIndex = 3, EnemyName = "Pirate", QuestPos = CFrame.new(-1598, 36, 153) },
-	{ MinLevel = 25, MaxLevel = 29, QuestName = "JungleQuest", QuestIndex = 2, EnemyName = "Gorilla", QuestPos = CFrame.new(-1598, 36, 153) },
-	{ MinLevel = 10, MaxLevel = 24, QuestName = "JungleQuest", QuestIndex = 1, EnemyName = "Monkey", QuestPos = CFrame.new(-1598, 36, 153) },
-	{ MinLevel = 1, MaxLevel = 9, QuestName = "BanditQuest1", QuestIndex = 1, EnemyName = "Bandit", QuestPos = CFrame.new(1060, 17, 1547) },
+	{ MinLevel = 650, MaxLevel = 699, QuestName = "FountainQuest", QuestIndex = 2, EnemyName = "Galley Captain", QuestPos = CFrame.new(5255, 39, 4050), MobPos = CFrame.new(5255, 39, 4050) },
+	{ MinLevel = 625, MaxLevel = 649, QuestName = "FountainQuest", QuestIndex = 1, EnemyName = "Galley Pirate", QuestPos = CFrame.new(5255, 39, 4050), MobPos = CFrame.new(5255, 39, 4050) },
+	{ MinLevel = 550, MaxLevel = 624, QuestName = "SkyExp2Quest", QuestIndex = 2, EnemyName = "Royal Soldier", QuestPos = CFrame.new(-7905, 5636, -1410), MobPos = CFrame.new(-7905, 5636, -1410) },
+	{ MinLevel = 525, MaxLevel = 549, QuestName = "SkyExp2Quest", QuestIndex = 1, EnemyName = "Royal Squad", QuestPos = CFrame.new(-7905, 5636, -1410), MobPos = CFrame.new(-7905, 5636, -1410) },
+	{ MinLevel = 475, MaxLevel = 524, QuestName = "SkyExp1Quest", QuestIndex = 2, EnemyName = "Shanda", QuestPos = CFrame.new(-7860, 5545, -380), MobPos = CFrame.new(-7860, 5545, -380) },
+	{ MinLevel = 450, MaxLevel = 474, QuestName = "SkyExp1Quest", QuestIndex = 1, EnemyName = "God's Guard", QuestPos = CFrame.new(-4720, 845, -1950), MobPos = CFrame.new(-4720, 845, -1950) },
+	{ MinLevel = 400, MaxLevel = 449, QuestName = "FishmanQuest", QuestIndex = 2, EnemyName = "Fishman Commando", QuestPos = CFrame.new(61122, 18, 1565), MobPos = CFrame.new(61122, 18, 1565) },
+	{ MinLevel = 375, MaxLevel = 399, QuestName = "FishmanQuest", QuestIndex = 1, EnemyName = "Fishman Warrior", QuestPos = CFrame.new(61122, 18, 1565), MobPos = CFrame.new(61122, 18, 1565) },
+	{ MinLevel = 325, MaxLevel = 374, QuestName = "MagmaQuest", QuestIndex = 2, EnemyName = "Military Spy", QuestPos = CFrame.new(-5315, 12, 8515), MobPos = CFrame.new(-5315, 12, 8515) },
+	{ MinLevel = 300, MaxLevel = 324, QuestName = "MagmaQuest", QuestIndex = 1, EnemyName = "Military Soldier", QuestPos = CFrame.new(-5315, 12, 8515), MobPos = CFrame.new(-5315, 12, 8515) },
+	{ MinLevel = 275, MaxLevel = 299, QuestName = "ColosseumQuest", QuestIndex = 2, EnemyName = "Gladiator", QuestPos = CFrame.new(-1575, 7, -2985), MobPos = CFrame.new(-1575, 7, -2985) },
+	{ MinLevel = 250, MaxLevel = 274, QuestName = "ColosseumQuest", QuestIndex = 1, EnemyName = "Toga Warrior", QuestPos = CFrame.new(-1575, 7, -2985), MobPos = CFrame.new(-1575, 7, -2985) },
+	{ MinLevel = 210, MaxLevel = 249, QuestName = "PrisonerQuest", QuestIndex = 2, EnemyName = "Dangerous Prisoner", QuestPos = CFrame.new(5310, 0, 475), MobPos = CFrame.new(5310, 0, 475) },
+	{ MinLevel = 190, MaxLevel = 209, QuestName = "PrisonerQuest", QuestIndex = 1, EnemyName = "Prisoner", QuestPos = CFrame.new(5310, 0, 475), MobPos = CFrame.new(5310, 0, 475) },
+	{ MinLevel = 175, MaxLevel = 189, QuestName = "SkyQuest", QuestIndex = 2, EnemyName = "Dark Master", QuestPos = CFrame.new(-4840, 718, -2620), MobPos = CFrame.new(-4840, 718, -2620) },
+	{ MinLevel = 150, MaxLevel = 174, QuestName = "SkyQuest", QuestIndex = 1, EnemyName = "Sky Bandit", QuestPos = CFrame.new(-4840, 718, -2620), MobPos = CFrame.new(-4840, 718, -2620) },
+	{ MinLevel = 120, MaxLevel = 149, QuestName = "DesertQuest", QuestIndex = 1, EnemyName = "Desert Bandit", QuestPos = CFrame.new(894, 7, 4390), MobPos = CFrame.new(894, 7, 4390) },
+	{ MinLevel = 100, MaxLevel = 119, QuestName = "DesertQuest", QuestIndex = 2, EnemyName = "Desert Officer", QuestPos = CFrame.new(894, 7, 4390), MobPos = CFrame.new(894, 7, 4390) },
+	{ MinLevel = 90, MaxLevel = 99, QuestName = "BuggyQuest1", QuestIndex = 2, EnemyName = "Brute", QuestPos = CFrame.new(-1140, 5, 4345), MobPos = CFrame.new(-1140, 5, 4345) },
+	{ MinLevel = 60, MaxLevel = 89, QuestName = "BuggyQuest1", QuestIndex = 1, EnemyName = "Pirate", QuestPos = CFrame.new(-1140, 5, 4345), MobPos = CFrame.new(-1140, 5, 4345) },
+	{ MinLevel = 30, MaxLevel = 59, QuestName = "JungleQuest", QuestIndex = 3, EnemyName = "Pirate", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1210, 12, 460) },
+	{ MinLevel = 25, MaxLevel = 29, QuestName = "JungleQuest", QuestIndex = 2, EnemyName = "Gorilla", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1125, 40, -560) },
+	{ MinLevel = 10, MaxLevel = 24, QuestName = "JungleQuest", QuestIndex = 1, EnemyName = "Monkey", QuestPos = CFrame.new(-1598, 36, 153), MobPos = CFrame.new(-1490, 22, 40) },
+	{ MinLevel = 1, MaxLevel = 9, QuestName = "BanditQuest1", QuestIndex = 1, EnemyName = "Bandit", QuestPos = CFrame.new(1060, 17, 1547), MobPos = CFrame.new(1145, 17, 1630) },
 }
 
 -- Key Landmarks & Puzzle Locations
@@ -238,17 +244,8 @@ local Landmarks = {
 }
 
 local RaidTypes = {
-	"Buddha",
-	"Flame",
-	"Magma",
-	"Light",
-	"Ice",
-	"Dark",
-	"Quake",
-	"Sand",
-	"Spider",
-	"Dough",
-	"Phoenix",
+	"Buddha", "Flame", "Magma", "Light", "Ice",
+	"Dark", "Quake", "Sand", "Spider", "Dough", "Phoenix",
 }
 
 local TeleportLocations = {
@@ -263,26 +260,11 @@ local TeleportLocations = {
 }
 
 local DefaultBossList = {
-	"Any Boss",
-	"rip_indra True Form",
-	"Dough King",
-	"Cake Queen",
-	"Soul Reaper",
-	"Cursed Skeleton",
-	"Longma",
-	"Tyrant of the Skies",
-	"Stone",
-	"Island Empress",
-	"Kilo Admiral",
-	"Captain Elephant",
-	"Beautiful Pirate",
-	"Don Swan",
-	"Diamond",
-	"Jeremy",
-	"Fajita",
-	"Awakened Ice Admiral",
-	"Smoke Admiral",
-	"Cursed Captain",
+	"Any Boss", "rip_indra True Form", "Dough King", "Cake Queen",
+	"Soul Reaper", "Cursed Skeleton", "Longma", "Tyrant of the Skies",
+	"Stone", "Island Empress", "Kilo Admiral", "Captain Elephant",
+	"Beautiful Pirate", "Don Swan", "Diamond", "Jeremy",
+	"Fajita", "Awakened Ice Admiral", "Smoke Admiral", "Cursed Captain",
 }
 
 -- Core Utilities
@@ -306,15 +288,106 @@ local function copyToClipboard(text)
 	return false
 end
 
+local function normalizeKey(key)
+	if not key or type(key) ~= "string" then return "" end
+	return string.lower(string.gsub(key, "%s+", ""))
+end
+
 local function isValidKey(key)
-	if not key or type(key) ~= "string" then return false end
-	local cleanKey = string.lower(string.gsub(key, "%s+", ""))
+	local cleanKey = normalizeKey(key)
+	if cleanKey == "" then return false end
 	for _, k in ipairs(KeyConfig.ValidKeys) do
-		if cleanKey == string.lower(k) then
+		if cleanKey == normalizeKey(k) then
 			return true
 		end
 	end
 	return false
+end
+
+-- Auto-Save Key + Auto-Unsave When Changed
+local function unsaveKey(reasonMsg)
+	RuntimeState.LastSavedKey = nil
+	pcall(function()
+		player:SetAttribute(KeyConfig.SavedKeyAttr, nil)
+	end)
+	if typeof(isfile) == "function" and typeof(delfile) == "function" then
+		pcall(function()
+			if isfile(KeyConfig.SaveFileName) then
+				delfile(KeyConfig.SaveFileName)
+			end
+		end)
+	elseif typeof(writefile) == "function" then
+		pcall(function()
+			writefile(KeyConfig.SaveFileName, "")
+		end)
+	end
+	if reasonMsg then
+		notify("Auto Save Key", reasonMsg)
+	end
+end
+
+local function readSavedKeyRaw()
+	if typeof(isfile) == "function" and typeof(readfile) == "function" then
+		local ok, content = pcall(function()
+			if isfile(KeyConfig.SaveFileName) then
+				return readfile(KeyConfig.SaveFileName)
+			end
+			return nil
+		end)
+		if ok and type(content) == "string" and normalizeKey(content) ~= "" then
+			return content
+		end
+	end
+	local attrVal = player:GetAttribute(KeyConfig.SavedKeyAttr)
+	if type(attrVal) == "string" and normalizeKey(attrVal) ~= "" then
+		return attrVal
+	end
+	return nil
+end
+
+local function saveKeyIfValid(rawKey, silentIfUnchanged)
+	if not Config.AutoSaveKey then
+		unsaveKey()
+		return false
+	end
+
+	local clean = normalizeKey(rawKey)
+	if not isValidKey(clean) then
+		if RuntimeState.LastSavedKey ~= nil or readSavedKeyRaw() ~= nil then
+			unsaveKey("Saved key removed because key changed/invalid.")
+		end
+		return false
+	end
+
+	if RuntimeState.LastSavedKey == clean then
+		if not silentIfUnchanged then
+			return true
+		end
+		return true
+	end
+
+	-- Key changed to a new valid key: replace old saved key cleanly
+	if RuntimeState.LastSavedKey ~= nil and RuntimeState.LastSavedKey ~= clean then
+		unsaveKey("Key changed — previous saved key cleared and updated.")
+	end
+
+	RuntimeState.LastSavedKey = clean
+	pcall(function()
+		player:SetAttribute(KeyConfig.SavedKeyAttr, clean)
+	end)
+	if typeof(writefile) == "function" then
+		pcall(function()
+			writefile(KeyConfig.SaveFileName, clean)
+		end)
+	end
+	return true
+end
+
+local function handleKeyInputChanged(newText)
+	local clean = normalizeKey(newText)
+	if RuntimeState.LastSavedKey ~= nil and clean ~= RuntimeState.LastSavedKey then
+		unsaveKey("Saved key unsaved because key was changed.")
+	end
 end
 
 local function setStatus(msg)
@@ -368,12 +441,19 @@ local function ensureBodyGyroAndVelocity(root)
 end
 
 local function clearBodyHover(root)
+	local _, _, hum = getCharacterParts()
+	if hum then
+		pcall(function()
+			hum.PlatformStand = false
+		end)
+	end
 	if not root then return end
 	local bv = root:FindFirstChild("JazzHubHoverBV")
 	if bv then bv:Destroy() end
+	zeroVelocity(root)
 end
 
--- Hitbox Module (Punch / Combat Hitbox)
+-- Hitbox Module
 local HitboxModule = {}
 
 function HitboxModule.resetAll()
@@ -620,6 +700,7 @@ local function tryEntranceTeleport(targetCFrame)
 	return false
 end
 
+-- Anti-stuck movement so character doesn't hang up or float indefinitely
 local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 	local _, root, hum = getCharacterParts()
 	if not root or not hum or hum.Health <= 0 then return false end
@@ -635,7 +716,10 @@ local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 	zeroVelocity(root)
 
 	local startedAt = os.clock()
-	local timeout = maxSeconds or 45
+	local lastCheckAt = os.clock()
+	local lastCheckDist = (targetCFrame.Position - root.Position).Magnitude
+	local stuckLift = 0
+	local timeout = maxSeconds or 35
 
 	while RuntimeState.Running and not RuntimeState.CancelMoveFlag and (os.clock() - startedAt) < timeout do
 		local _, curRoot, curHum = getCharacterParts()
@@ -651,14 +735,27 @@ local function moveTo(targetCFrame, cancelCondition, maxSeconds)
 		end
 
 		ensureBodyGyroAndVelocity(curRoot)
-		local toTarget = targetCFrame.Position - curRoot.Position
+		local goalPos = targetCFrame.Position + Vector3.new(0, stuckLift, 0)
+		local toTarget = goalPos - curRoot.Position
 		local dist = toTarget.Magnitude
-		if dist <= 5 then
+
+		if (targetCFrame.Position - curRoot.Position).Magnitude <= 8 then
 			curRoot.CFrame = targetCFrame
 			zeroVelocity(curRoot)
 			clearBodyHover(curRoot)
 			setCharacterNoclip(false)
 			return true
+		end
+
+		if (os.clock() - lastCheckAt) >= 1.1 then
+			local improved = (lastCheckDist - dist) > 6
+			if not improved then
+				stuckLift = math.min(stuckLift + 14, 42)
+			else
+				stuckLift = math.max(stuckLift - 7, 0)
+			end
+			lastCheckDist = dist
+			lastCheckAt = os.clock()
 		end
 
 		local dt = RunService.Heartbeat:Wait()
@@ -679,7 +776,9 @@ local function matchesEnemyName(mobName, targetName)
 	if not targetName or targetName == "" or targetName == "Any Boss" then
 		return true
 	end
-	if mobName == targetName then
+	local lowerMob = string.lower(mobName or "")
+	local lowerTarget = string.lower(targetName or "")
+	if lowerMob == lowerTarget then
 		return true
 	end
 	local cleanMob = string.lower(string.gsub(mobName, "%s*%[.-%]%s*$", ""))
@@ -687,7 +786,10 @@ local function matchesEnemyName(mobName, targetName)
 	if cleanMob == cleanTarget then
 		return true
 	end
-	return string.find(string.lower(mobName), string.lower(targetName), 1, true) ~= nil
+	if lowerTarget == "pirate" and string.find(lowerMob, "saber", 1, true) then
+		return false
+	end
+	return string.find(lowerMob, lowerTarget, 1, true) ~= nil
 end
 
 local function getAvailableBosses()
@@ -767,8 +869,8 @@ local function bringNearbyMobs(enemyName, mobRoot)
 end
 
 local function getCombatHoverCFrame(mobRoot, heightOffset)
-	local h = math.clamp(heightOffset or Config.HoverHeight or 6, 3, 12)
-	local hoverPos = mobRoot.Position + Vector3.new(0, h, 3.5)
+	local h = math.clamp(heightOffset or Config.HoverHeight or 6, 4, 11)
+	local hoverPos = mobRoot.Position + Vector3.new(0, h, 3.2)
 	return CFrame.lookAt(hoverPos, mobRoot.Position)
 end
 
@@ -998,9 +1100,10 @@ local function pressKey(keyCode)
 	end)
 end
 
--- Auto Click / Punch (Mobile + PC compatible)
-local function triggerAttack()
-	if (os.clock() - RuntimeState.LastAttackAt) < 0.1 then
+-- Redz-style Auto Attack (Fast Tool Activation + Click Fallback)
+local function redzAutoAttack(targetRoot)
+	if not Config.AutoAttack then return end
+	if (os.clock() - RuntimeState.LastAttackAt) < 0.07 then
 		return
 	end
 	RuntimeState.LastAttackAt = os.clock()
@@ -1009,8 +1112,14 @@ local function triggerAttack()
 		HitboxModule.applyToEnemies()
 	end
 
-	local char, _, hum = getCharacterParts()
+	local char, root, hum = getCharacterParts()
 	if not char or not hum or hum.Health <= 0 then return end
+
+	if root and targetRoot and targetRoot.Parent then
+		pcall(function()
+			root.CFrame = CFrame.lookAt(root.Position, targetRoot.Position)
+		end)
+	end
 
 	local tool = char:FindFirstChildOfClass("Tool")
 	if not tool then
@@ -1019,30 +1128,24 @@ local function triggerAttack()
 		tool = char and char:FindFirstChildOfClass("Tool")
 	end
 
-	local cam = Workspace.CurrentCamera
-	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-	local centerPos = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-
 	if tool and tool:IsA("Tool") then
 		pcall(function()
 			tool:Activate()
 		end)
 	end
 
-	pcall(function()
-		VirtualInputManager:SendMouseButtonEvent(centerPos.X, centerPos.Y, 0, true, game, 1)
-		task.wait(0.015)
-		VirtualInputManager:SendMouseButtonEvent(centerPos.X, centerPos.Y, 0, false, game, 1)
-	end)
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	local clickPos = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
 
 	pcall(function()
 		VirtualUser:CaptureController()
-		VirtualUser:ClickButton1(centerPos)
+		VirtualUser:ClickButton1(clickPos)
 	end)
 end
 
-local function castFruitSkills(patternName)
-	triggerAttack()
+local function castFruitSkills(patternName, targetRoot)
+	redzAutoAttack(targetRoot)
 	if patternName == "Basic M1 Only" then return end
 
 	local keyMap = {
@@ -1061,8 +1164,22 @@ local function castFruitSkills(patternName)
 	end
 end
 
+local function triggerNearbyQuestPrompt(questPos)
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") and desc.Enabled then
+			local parentPart = desc.Parent and (desc.Parent:IsA("BasePart") and desc.Parent or desc.Parent:FindFirstChildWhichIsA("BasePart"))
+			if parentPart and (parentPart.Position - questPos.Position).Magnitude <= 28 then
+				pcall(function()
+					fireproximityprompt(desc)
+				end)
+			end
+		end
+	end
+end
+
+-- Moves to the Quest NPC for the level's quest and accepts it
 local function ensureQuestActive(q)
-	if not q then return end
+	if not q or not Config.AutoQuest then return false end
 
 	local bracketChanged = (RuntimeState.ActiveQuestName ~= q.QuestName)
 		or (RuntimeState.ActiveQuestIndex ~= q.QuestIndex)
@@ -1072,76 +1189,55 @@ local function ensureQuestActive(q)
 		and expectedEnemyLower ~= ""
 		and string.find(string.lower(activeQuestTxt), expectedEnemyLower, 1, true) ~= nil
 
-	if bracketChanged or (activeQuestTxt ~= nil and not trackerMatchesTarget) then
-		if (os.clock() - RuntimeState.LastQuestAttemptAt) >= 1.2 then
-			RuntimeState.LastQuestAttemptAt = os.clock()
-			if activeQuestTxt ~= nil then
-				fireCommFAsync("AbandonQuest")
-				task.wait(0.15)
-			end
-
-			local _, root, hum = getCharacterParts()
-			if not root or not hum or hum.Health <= 0 then return end
-
-			if (root.Position - q.QuestPos.Position).Magnitude > 16 then
-				setStatus("Quest NPC: " .. q.QuestName .. " #" .. tostring(q.QuestIndex))
-				moveTo(q.QuestPos * CFrame.new(0, 2, 4), function()
-					local _, r, h = getCharacterParts()
-					return (not r or not h or h.Health <= 0)
-						or not Config.Farming
-						or Config.AutoTrial
-				end, 35)
-			end
-
-			setStatus("Taking Quest: " .. q.EnemyName)
-			fireCommFAsync("StartQuest", q.QuestName, q.QuestIndex)
-			task.wait(0.2)
-
-			local updatedTxt = getActiveQuestText()
-			if updatedTxt and string.find(string.lower(updatedTxt), expectedEnemyLower, 1, true) then
-				RuntimeState.ActiveQuestName = q.QuestName
-				RuntimeState.ActiveQuestIndex = q.QuestIndex
-			else
-				RuntimeState.ActiveQuestName = nil
-				RuntimeState.ActiveQuestIndex = nil
-			end
-		end
-		return
-	end
-
-	if trackerMatchesTarget then
+	if trackerMatchesTarget and not bracketChanged then
 		RuntimeState.ActiveQuestName = q.QuestName
 		RuntimeState.ActiveQuestIndex = q.QuestIndex
-		return
+		return true
 	end
 
-	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 1.8 then
-		return
+	if (os.clock() - RuntimeState.LastQuestAttemptAt) < 1.0 then
+		return trackerMatchesTarget
 	end
 	RuntimeState.LastQuestAttemptAt = os.clock()
 
-	local _, root, hum = getCharacterParts()
-	if not root or not hum or hum.Health <= 0 then return end
+	if activeQuestTxt ~= nil and not trackerMatchesTarget then
+		fireCommFAsync("AbandonQuest")
+		task.wait(0.15)
+	end
 
-	if (root.Position - q.QuestPos.Position).Magnitude > 16 then
-		setStatus("Quest NPC: " .. q.QuestName .. " #" .. tostring(q.QuestIndex))
-		moveTo(q.QuestPos * CFrame.new(0, 2, 4), function()
+	local _, root, hum = getCharacterParts()
+	if not root or not hum or hum.Health <= 0 then return false end
+
+	local npcStandCFrame = q.QuestPos * CFrame.new(0, 1.5, 4)
+	if (root.Position - npcStandCFrame.Position).Magnitude > 10 then
+		setStatus("Going to Quest NPC (" .. q.EnemyName .. ")")
+		moveTo(npcStandCFrame, function()
 			local _, r, h = getCharacterParts()
 			return (not r or not h or h.Health <= 0)
-				or not Config.Farming
+				or (not Config.Farming and not Config.AutoQuest)
 				or Config.AutoTrial
 		end, 35)
 	end
 
-	setStatus("Taking Quest: " .. q.EnemyName)
+	_, root, hum = getCharacterParts()
+	if not root or not hum or hum.Health <= 0 then return false end
+
+	setStatus("Accepting Quest: Defeat " .. q.EnemyName)
+	pcall(function()
+		root.CFrame = CFrame.lookAt(root.Position, q.QuestPos.Position)
+	end)
 	fireCommFAsync("StartQuest", q.QuestName, q.QuestIndex)
-	task.wait(0.2)
+	triggerNearbyQuestPrompt(q.QuestPos)
+	task.wait(0.25)
 
 	local afterTxt = getActiveQuestText()
 	if afterTxt and string.find(string.lower(afterTxt), expectedEnemyLower, 1, true) then
 		RuntimeState.ActiveQuestName = q.QuestName
 		RuntimeState.ActiveQuestIndex = q.QuestIndex
+		return true
 	end
+
+	return false
 end
 
 local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterForBring, isFruit)
@@ -1156,7 +1252,7 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 	end
 
 	local loopStart = os.clock()
-	while RuntimeState.Running and mob.Parent and mobHum.Health > 0 and (os.clock() - loopStart) < 30 do
+	while RuntimeState.Running and mob.Parent and mobHum.Health > 0 and (os.clock() - loopStart) < 25 do
 		if stopCondition and stopCondition() then
 			break
 		end
@@ -1181,12 +1277,12 @@ local function farmTargetLoop(mob, mobRoot, mobHum, stopCondition, enemyFilterFo
 		end
 
 		if isFruit then
-			castFruitSkills(Config.FruitSkillPattern)
+			castFruitSkills(Config.FruitSkillPattern, mobRoot)
 		else
-			triggerAttack()
+			redzAutoAttack(mobRoot)
 		end
 
-		task.wait(0.09)
+		task.wait(0.07)
 	end
 
 	local _, endRoot = getCharacterParts()
@@ -1517,8 +1613,8 @@ function BountyModule.step()
 		end
 		curRoot.CFrame = CFrame.lookAt(targetRoot.Position + Vector3.new(0, 6, 3), targetRoot.Position)
 		zeroVelocity(curRoot)
-		triggerAttack()
-		task.wait(0.08)
+		redzAutoAttack(targetRoot)
+		task.wait(0.07)
 	end
 	setCharacterNoclip(false)
 
@@ -1573,7 +1669,7 @@ function RaidAndFruitModule.stepFruitMastery()
 		end, q.EnemyName, true)
 	else
 		setStatus("Fruit Mastery: Moving to enemies")
-		moveTo(q.QuestPos * CFrame.new(0, 4, 8), function()
+		moveTo(q.MobPos * CFrame.new(0, 4, 8), function()
 			return not Config.AutoFruitMastery or getNextEnemy(nil, false) ~= nil
 		end, 35)
 	end
@@ -1674,8 +1770,8 @@ function EventModule.stepSeaEvents()
 					HitboxModule.applyToEnemies()
 					myRoot.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 18, 0), root.Position)
 					zeroVelocity(myRoot)
-					triggerAttack()
-					task.wait(0.09)
+					redzAutoAttack(root)
+					task.wait(0.07)
 				end
 				local _, endRoot = getCharacterParts()
 				clearBodyHover(endRoot)
@@ -2015,6 +2111,19 @@ local function lockHub()
 end
 
 loadKeyUI = function()
+	if Config.AutoSaveKey then
+		local saved = readSavedKeyRaw()
+		if saved and isValidKey(saved) then
+			RuntimeState.LastSavedKey = normalizeKey(saved)
+			isUnlocked = true
+			createJazzHub(Config)
+			notify("Jazz hub", "Auto Save Key unlocked Jazz hub.")
+			return
+		elseif saved then
+			unsaveKey("Saved key was no longer valid and was cleared.")
+		end
+	end
+
 	local parentGui = getGuiParent()
 	destroyExistingGui(parentGui)
 
@@ -2115,6 +2224,10 @@ loadKeyUI = function()
 	keyBox.Parent = keyFrame
 	Instance.new("UICorner", keyBox).CornerRadius = UDim.new(0, 6)
 
+	keyBox:GetPropertyChangedSignal("Text"):Connect(function()
+		handleKeyInputChanged(keyBox.Text)
+	end)
+
 	local boxStroke = Instance.new("UIStroke")
 	boxStroke.Color = Color3.fromRGB(55, 59, 74)
 	boxStroke.Thickness = 1
@@ -2135,7 +2248,7 @@ loadKeyUI = function()
 	infoLabel.Size = UDim2.new(1, -32, 0, 22)
 	infoLabel.Position = UDim2.new(0, 16, 0, 198)
 	infoLabel.BackgroundTransparency = 1
-	infoLabel.Text = "Get key from link, then paste to unlock."
+	infoLabel.Text = Config.AutoSaveKey and "Auto Save Key ON (auto-unsaves if changed)." or "Get key from link, then paste to unlock."
 	infoLabel.TextColor3 = Color3.fromRGB(185, 175, 230)
 	infoLabel.Font = Enum.Font.GothamMedium
 	infoLabel.TextSize = 11
@@ -2145,6 +2258,7 @@ loadKeyUI = function()
 		local entered = keyBox.Text
 		if isValidKey(entered) then
 			isUnlocked = true
+			saveKeyIfValid(entered, true)
 			if KeyConfig.AutoCopyKey then
 				copyToClipboard(entered)
 			end
@@ -2152,6 +2266,9 @@ loadKeyUI = function()
 			createJazzHub(Config)
 			notify("Jazz hub", "Key accepted! Welcome to Jazz hub.")
 		else
+			if RuntimeState.LastSavedKey ~= nil or readSavedKeyRaw() ~= nil then
+				unsaveKey("Saved key unsaved due to invalid key.")
+			end
 			infoLabel.Text = "Invalid key. Check your key and try again."
 			notify("Jazz hub Key", "Invalid key entered.")
 		end
@@ -2633,26 +2750,33 @@ createJazzHub = function(config)
 			setStatus("Idle")
 		end
 	end)
-	addToggle(farmPage, "Auto Secret Level Quest", "AutoSecretQuest", 3)
-	addToggle(farmPage, "Auto Travel to Level Sea", "AutoSeaSwitch", 4)
-	addCycleOption(farmPage, "Weapon Type", "WeaponCategory", { "Auto / Any", "Fighting Style", "Sword", "Blox Fruit" }, 5)
-	addTextBoxRow(farmPage, "Weapon Name", "Blank = Auto in Type", "PreferredWeapon", 6)
-	addToggle(farmPage, "Bring Nearby Mobs", "BringMobs", 7)
-	addToggle(farmPage, "Punch / Combat Hitbox", "HitboxEnabled", 8, function(on)
+	addToggle(farmPage, "Auto Quest (Go to NPC)", "AutoQuest", 3, function(on)
+		RuntimeState.LastQuestAttemptAt = 0
+		if on then
+			setStatus("Auto Quest ON")
+		end
+	end)
+	addToggle(farmPage, "Auto Attack (Redz Style)", "AutoAttack", 4)
+	addToggle(farmPage, "Auto Secret Level Quest", "AutoSecretQuest", 5)
+	addToggle(farmPage, "Auto Travel to Level Sea", "AutoSeaSwitch", 6)
+	addCycleOption(farmPage, "Weapon Type", "WeaponCategory", { "Auto / Any", "Fighting Style", "Sword", "Blox Fruit" }, 7)
+	addTextBoxRow(farmPage, "Weapon Name", "Blank = Auto in Type", "PreferredWeapon", 8)
+	addToggle(farmPage, "Bring Nearby Mobs", "BringMobs", 9)
+	addToggle(farmPage, "Punch / Combat Hitbox", "HitboxEnabled", 10, function(on)
 		if not on then
 			HitboxModule.resetAll()
 		end
 	end)
-	addCycleOption(farmPage, "Hitbox Size", "HitboxSize", { 14, 22, 30, 40 }, 9, function()
+	addCycleOption(farmPage, "Hitbox Size", "HitboxSize", { 14, 22, 30, 40 }, 11, function()
 		if config.HitboxEnabled then
 			HitboxModule.applyToEnemies()
 		end
 	end)
-	addToggle(farmPage, "Auto Aura (Buso) & Ken", "AutoHaki", 10)
-	addCycleOption(farmPage, "Combat Hover Height", "HoverHeight", { 5, 6, 9, 12 }, 11)
-	addSection(farmPage, "Stats Allocation", 12)
-	addToggle(farmPage, "Auto Spend Stat Points", "AutoStats", 13)
-	addCycleOption(farmPage, "Stat Priority", "StatPriority", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 14)
+	addToggle(farmPage, "Auto Aura (Buso) & Ken", "AutoHaki", 12)
+	addCycleOption(farmPage, "Combat Hover Height", "HoverHeight", { 5, 6, 9, 12 }, 13)
+	addSection(farmPage, "Stats Allocation", 14)
+	addToggle(farmPage, "Auto Spend Stat Points", "AutoStats", 15)
+	addCycleOption(farmPage, "Stat Priority", "StatPriority", { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }, 16)
 
 	-- Tab 2: Auto CDK / TTK
 	addSection(itemsPage, "Cursed Dual Katana (CDK)", 1)
@@ -2814,11 +2938,21 @@ createJazzHub = function(config)
 		setStatus("Movement stopped")
 	end)
 	addSection(settingsPage, "Key System", 5)
-	addButton(settingsPage, "Copy Key Link", 6, function()
+	addToggle(settingsPage, "Auto Save Key (Unsaves on Change)", "AutoSaveKey", 6, function(on)
+		if not on then
+			unsaveKey("Auto Save Key turned OFF — saved key cleared.")
+		elseif RuntimeState.LastSavedKey and isValidKey(RuntimeState.LastSavedKey) then
+			saveKeyIfValid(RuntimeState.LastSavedKey, true)
+		end
+	end)
+	addButton(settingsPage, "Unsave / Clear Saved Key", 7, function()
+		unsaveKey("Saved key cleared.")
+	end)
+	addButton(settingsPage, "Copy Key Link", 8, function()
 		copyToClipboard(KeyConfig.KeyLink)
 		notify("Jazz hub Key", "Key link copied to clipboard.")
 	end)
-	addButton(settingsPage, "Lock Hub (Require Key)", 7, function()
+	addButton(settingsPage, "Lock Hub (Require Key)", 9, function()
 		lockHub()
 	end)
 
@@ -2857,6 +2991,7 @@ createJazzHub = function(config)
 	closeBtn.MouseButton1Click:Connect(function()
 		RuntimeState.Running = false
 		config.Farming = false
+		config.AutoQuest = false
 		config.AutoCDK = false
 		config.AutoTTK = false
 		config.AutoBounty = false
@@ -2886,7 +3021,7 @@ createJazzHub = function(config)
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 			local delta = input.Position - dragStart
 			mainFrame.Position = UDim2.new(
 				startPos.X.Scale,
@@ -2937,7 +3072,7 @@ player.CharacterAdded:Connect(function()
 	HitboxModule.resetAll()
 	local _, root = getCharacterParts()
 	clearBodyHover(root)
-	if Config.Farming then
+	if Config.Farming or Config.AutoQuest then
 		setStatus("Respawned...")
 	end
 	task.wait(0.35)
@@ -2946,7 +3081,7 @@ player.CharacterAdded:Connect(function()
 	end
 end)
 
--- Monitor Loop (Haki, V4, Stats, Mirage, ESP)
+-- Monitor Loop
 task.spawn(function()
 	while RuntimeState.Running do
 		PlayerUtilityModule.step()
@@ -3040,7 +3175,7 @@ task.spawn(function()
 			end
 		end
 
-		if not Config.Farming then
+		if not Config.Farming and not Config.AutoQuest then
 			HitboxModule.resetAll()
 			setCharacterNoclip(false)
 			local _, curRoot = getCharacterParts()
@@ -3076,27 +3211,47 @@ task.spawn(function()
 		end
 
 		local q = getBestQuest()
-		ensureQuestActive(q)
+		if Config.AutoQuest then
+			ensureQuestActive(q)
+		end
 
-		-- Strict match for current quest enemy only (no fallback to random bosses/Saber Expert)
 		local mob, mobRoot, mobHum = getNextEnemy(q.EnemyName, false)
 
-		if mob and mobRoot and mobHum then
+		if Config.Farming and mob and mobRoot and mobHum then
 			setStatus("Fighting: " .. mob.Name)
 			farmTargetLoop(mob, mobRoot, mobHum, function()
 				return not Config.Farming or Config.AutoTrial
 			end, q.EnemyName, false)
-		else
+		elseif Config.Farming then
 			HitboxModule.resetAll()
-			local distToQuest = (myRoot.Position - q.QuestPos.Position).Magnitude
-			if distToQuest > 35 then
-				setStatus("Moving: " .. q.QuestName)
-				moveTo(q.QuestPos * CFrame.new(0, 8, 6), function()
+			local targetSpot = q.MobPos or q.QuestPos
+			local distToSpot = (myRoot.Position - targetSpot.Position).Magnitude
+			if distToSpot > 25 then
+				setStatus("Moving to " .. q.EnemyName)
+				moveTo(targetSpot * CFrame.new(0, 8, 6), function()
 					return not Config.Farming or getNextEnemy(q.EnemyName, false) ~= nil
 				end, 35)
 			else
 				setStatus("Waiting for spawn: " .. q.EnemyName)
 				task.wait(0.4)
+			end
+		else
+			-- AutoQuest-only mode: stay near the quest NPC if no quest is active yet, or move to the mob spot once quest is taken
+			local activeTxt = getActiveQuestText()
+			local hasTargetQuest = activeTxt and string.find(string.lower(activeTxt), string.lower(q.EnemyName), 1, true) ~= nil
+			if hasTargetQuest then
+				local distToMob = (myRoot.Position - q.MobPos.Position).Magnitude
+				if distToMob > 20 then
+					setStatus("Moving to Quest Target: " .. q.EnemyName)
+					moveTo(q.MobPos * CFrame.new(0, 6, 6), function()
+						return not Config.AutoQuest or Config.Farming
+					end, 35)
+				else
+					setStatus("Quest Ready: " .. q.EnemyName)
+					task.wait(0.35)
+				end
+			else
+				task.wait(0.35)
 			end
 		end
 
