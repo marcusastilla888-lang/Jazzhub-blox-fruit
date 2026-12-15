@@ -91,7 +91,10 @@ local Config = {
 
 	-- Tab 5: Auto Raid
 	AutoRaid = false,
+	AutoRaidMoveToLobby = true,
+	RaidLobbyMode = "Auto Sea",
 	AutoBuyChip = true,
+	AutoStartRaid = true,
 	SelectedRaid = "Buddha",
 
 	-- Tab 6: Fruit Mastery
@@ -125,6 +128,7 @@ local Config = {
 
 local RuntimeState = {
 	Running = true,
+	ActiveMode = "Idle",
 	ActiveQuestName = nil,
 	ActiveQuestIndex = nil,
 	LastQuestAttemptAt = 0,
@@ -136,6 +140,7 @@ local RuntimeState = {
 	LastMoonActive = false,
 	LastMirageName = nil,
 	LastChipBoughtAt = 0,
+	LastRaidStartAt = 0,
 	LastSeaTravelAt = 0,
 	IsRedeemingCodes = false,
 	LastSavedKey = nil,
@@ -151,7 +156,7 @@ player.Idled:Connect(function()
 	end)
 end)
 
--- Quest Progression Table (Highest -> Lowest, fixed Lv.25-39 Gorilla King & Pirate order)
+-- Quest Progression Table (Highest -> Lowest)
 local Quests = {
 	-- THIRD SEA (Lv. 1500+)
 	{ MinLevel = 2550, MaxLevel = 3200, QuestName = "TikiQuest3", QuestIndex = 1, EnemyName = "Serpent Hunter", QuestPos = CFrame.new(-16540, 105, -170), MobPos = CFrame.new(-16540, 105, -170) },
@@ -503,6 +508,30 @@ function HitboxModule.applyToEnemies()
 			break
 		end
 	end
+end
+
+local function resetCombatState()
+	RuntimeState.CancelMoveFlag = true
+	setCharacterNoclip(false)
+	local _, root = getCharacterParts()
+	clearBodyHover(root)
+	HitboxModule.resetAll()
+end
+
+local function stopAllAutomation()
+	Config.Farming = false
+	Config.AutoCDK = false
+	Config.AutoTTK = false
+	Config.AutoBounty = false
+	Config.AutoUnlockRaceV4 = false
+	Config.AutoTrial = false
+	Config.AutoRaid = false
+	Config.AutoFruitMastery = false
+	Config.AutoChest = false
+	Config.AutoSeaEvents = false
+	Config.AutoBoss = false
+	RuntimeState.ActiveMode = "Idle"
+	resetCombatState()
 end
 
 local function getCommF()
@@ -1238,6 +1267,20 @@ local function questTextMatchesEnemy(questTxt, enemyName)
 	return noThe ~= "" and string.find(lowerTxt, noThe, 1, true) ~= nil
 end
 
+local function trySecretQuestCheck()
+	if not Config.AutoSecretQuest or not RuntimeState.Running then return end
+	if (os.clock() - RuntimeState.LastSecretAttemptAt) < 12 then return end
+	RuntimeState.LastSecretAttemptAt = os.clock()
+
+	fireCommFAsync("BartiloQuestProgress", "Bartilo")
+	fireCommFAsync("SecretQuest", "Check")
+
+	if (os.clock() - RuntimeState.LastSecretNotifyAt) >= 45 then
+		RuntimeState.LastSecretNotifyAt = os.clock()
+		notify("Secret Quest", "Checked secret/progression quest remotes.")
+	end
+end
+
 -- Moves to the Quest NPC for the quest and accepts it
 local function ensureQuestActive(q)
 	if not q or not Config.AutoQuest then return false end
@@ -1682,27 +1725,89 @@ end
 -- Module 5: Auto Raid & Devil Fruit Mastery
 local RaidAndFruitModule = {}
 
-function RaidAndFruitModule.stepRaid()
-	if not Config.AutoRaid or not RuntimeState.Running then return false end
+function RaidAndFruitModule.getTargetRaidLobbyCFrame()
+	if Config.RaidLobbyMode == "Third Sea (Castle)" then
+		return Landmarks.RaidLobbyThirdSea
+	elseif Config.RaidLobbyMode == "Second Sea (Hot/Cold)" then
+		return Landmarks.RaidLobbySecondSea
+	end
+
+	local sea = getCurrentSea()
+	if sea == 2 then
+		return Landmarks.RaidLobbySecondSea
+	end
+	return Landmarks.RaidLobbyThirdSea
+end
+
+function RaidAndFruitModule.isInActiveRaidRoom()
+	local _, root = getCharacterParts()
+	if not root then return false end
+	local lobbyPos = RaidAndFruitModule.getTargetRaidLobbyCFrame().Position
+	if (root.Position - lobbyPos).Magnitude <= 140 then
+		return false
+	end
+	return getNextEnemy(nil, false) ~= nil
+end
+
+function RaidAndFruitModule.tryBuyAndStartRaid()
+	local raidName = Config.SelectedRaid or "Buddha"
 
 	if Config.AutoBuyChip and (os.clock() - RuntimeState.LastChipBoughtAt) >= 4 then
-		fireCommFAsync("RaidsNpc", "Select", Config.SelectedRaid)
+		fireCommFAsync("RaidsNpc", "Select", raidName)
+		task.wait(0.12)
+		fireCommFAsync("RaidsNpc", "BuyChip", raidName)
 		fireCommFAsync("RaidsNpc", "Awaken")
 		RuntimeState.LastChipBoughtAt = os.clock()
 	end
 
+	if Config.AutoStartRaid and (os.clock() - RuntimeState.LastRaidStartAt) >= 5 then
+		local _, root = getCharacterParts()
+		fireCommFAsync("RaidsNpc", "Start")
+		if root then
+			for _, desc in ipairs(Workspace:GetDescendants()) do
+				if desc:IsA("ProximityPrompt") and desc.Enabled then
+					local p = desc.Parent and (desc.Parent:IsA("BasePart") and desc.Parent or desc.Parent:FindFirstChildWhichIsA("BasePart"))
+					if p and (p.Position - root.Position).Magnitude <= 35 then
+						pcall(function()
+							fireproximityprompt(desc)
+						end)
+					end
+				end
+			end
+		end
+		RuntimeState.LastRaidStartAt = os.clock()
+	end
+end
+
+function RaidAndFruitModule.stepRaid()
+	if not Config.AutoRaid or not RuntimeState.Running then return false end
+
+	local raidName = Config.SelectedRaid or "Buddha"
 	local mob, mobRoot, mobHum = getNextEnemy(nil, false)
-	if mob and mobRoot and mobHum then
-		setStatus("Raid (" .. Config.SelectedRaid .. "): " .. mob.Name)
+
+	if mob and mobRoot and mobHum and RaidAndFruitModule.isInActiveRaidRoom() then
+		setStatus("Raid (" .. raidName .. "): " .. mob.Name)
 		equipWeapon()
 		farmTargetLoop(mob, mobRoot, mobHum, function()
 			return not Config.AutoRaid
 		end, nil, false)
-	else
-		setStatus("Raid (" .. Config.SelectedRaid .. "): Scanning enemies")
-		task.wait(0.3)
+		return true
 	end
 
+	local _, root = getCharacterParts()
+	if root and Config.AutoRaidMoveToLobby then
+		local lobbyPos = RaidAndFruitModule.getTargetRaidLobbyCFrame()
+		if (root.Position - lobbyPos.Position).Magnitude > 14 then
+			setStatus("Raid (" .. raidName .. "): Moving to Lobby")
+			moveTo(lobbyPos * CFrame.new(0, 1.5, 4), function()
+				return not Config.AutoRaid or not Config.AutoRaidMoveToLobby or RaidAndFruitModule.isInActiveRaidRoom()
+			end, 35)
+		end
+	end
+
+	RaidAndFruitModule.tryBuyAndStartRaid()
+	setStatus("Raid (" .. raidName .. "): Chip / Start Ready")
+	task.wait(0.35)
 	return true
 end
 
@@ -2150,19 +2255,7 @@ end
 
 local function lockHub()
 	isUnlocked = false
-	Config.Farming = false
-	Config.AutoCDK = false
-	Config.AutoTTK = false
-	Config.AutoBounty = false
-	Config.AutoUnlockRaceV4 = false
-	Config.AutoTrial = false
-	Config.AutoRaid = false
-	Config.AutoFruitMastery = false
-	Config.AutoChest = false
-	Config.AutoSeaEvents = false
-	Config.AutoBoss = false
-	cancelActiveMove()
-	HitboxModule.resetAll()
+	stopAllAutomation()
 	ESPModule.clearAll()
 	setStatus("Locked")
 	loadKeyUI()
@@ -2243,8 +2336,7 @@ loadKeyUI = function()
 	Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 	closeBtn.MouseButton1Click:Connect(function()
 		RuntimeState.Running = false
-		cancelActiveMove()
-		HitboxModule.resetAll()
+		resetCombatState()
 		screenGui:Destroy()
 	end)
 
@@ -2803,8 +2895,7 @@ createJazzHub = function(config)
 		if on then
 			setStatus("Auto Farm ON")
 		else
-			cancelActiveMove()
-			HitboxModule.resetAll()
+			resetCombatState()
 			setStatus("Idle")
 		end
 	end)
@@ -2840,6 +2931,7 @@ createJazzHub = function(config)
 	addSection(itemsPage, "Cursed Dual Katana (CDK)", 1)
 	addToggle(itemsPage, "Auto CDK Mastery & Puzzle", "AutoCDK", 2, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "CDK ON" or "Idle")
 	end)
 	addCycleOption(itemsPage, "CDK Focus", "CDKStage", { "Auto Detect", "Yama Trials", "Tushita Trials", "Cursed Skeleton" }, 3)
@@ -2850,6 +2942,7 @@ createJazzHub = function(config)
 	addSection(itemsPage, "True Triple Katana (TTK)", 5)
 	addToggle(itemsPage, "Auto TTK Mastery / Dealer", "AutoTTK", 6, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "TTK ON" or "Idle")
 	end)
 	addCycleOption(itemsPage, "TTK Mode", "TTKMode", { "Mastery Grind", "Check Sword Dealer" }, 7)
@@ -2858,6 +2951,7 @@ createJazzHub = function(config)
 	addSection(bountyPage, "Bounty / Honor Hunt", 1)
 	addToggle(bountyPage, "Auto Bounty Hunt", "AutoBounty", 2, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "Bounty ON" or "Idle")
 	end)
 	addDynamicDropdown(bountyPage, "Player Target", "TargetPlayer", function()
@@ -2875,6 +2969,7 @@ createJazzHub = function(config)
 	addSection(racePage, "Race Unlock & Awakening", 1)
 	addToggle(racePage, "Auto Unlock Race V4 Steps", "AutoUnlockRaceV4", 2, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "V4 Unlock ON" or "Idle")
 	end)
 	addCycleOption(racePage, "V4 Unlock Step", "RaceUnlockStep", {
@@ -2887,6 +2982,7 @@ createJazzHub = function(config)
 	addToggle(racePage, "Auto Move to Mirage Peak", "AutoMirageMove", 6)
 	addToggle(racePage, "Temple of Time Trial Loop", "AutoTrial", 7, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "Trial ON" or "Idle")
 	end)
 	addSection(racePage, "Race Evolution Remotes", 8)
@@ -2909,17 +3005,21 @@ createJazzHub = function(config)
 	addSection(raidPage, "Raid Automation", 1)
 	addToggle(raidPage, "Auto Raid Farm", "AutoRaid", 2, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "Raid ON" or "Idle")
 	end)
 	addDynamicDropdown(raidPage, "Raid Type", "SelectedRaid", function()
 		return RaidTypes
 	end, 3)
-	addToggle(raidPage, "Auto Select / Buy Chip", "AutoBuyChip", 4)
-	addButton(raidPage, "Move to Raid Lab (Castle T3)", 5, function()
+	addToggle(raidPage, "Auto Move to Raid Lobby", "AutoRaidMoveToLobby", 4)
+	addCycleOption(raidPage, "Raid Lobby Mode", "RaidLobbyMode", { "Auto Sea", "Third Sea (Castle)", "Second Sea (Hot/Cold)" }, 5)
+	addToggle(raidPage, "Auto Select / Buy Chip", "AutoBuyChip", 6)
+	addToggle(raidPage, "Auto Start Raid", "AutoStartRaid", 7)
+	addButton(raidPage, "Move to Raid Lab (Castle T3)", 8, function()
 		setStatus("Moving: Raid Lab T3")
 		moveTo(Landmarks.RaidLobbyThirdSea)
 	end)
-	addButton(raidPage, "Move to Raid Lab (Hot/Cold T2)", 6, function()
+	addButton(raidPage, "Move to Raid Lab (Hot/Cold T2)", 9, function()
 		setStatus("Moving: Raid Lab T2")
 		moveTo(Landmarks.RaidLobbySecondSea)
 	end)
@@ -2928,6 +3028,7 @@ createJazzHub = function(config)
 	addSection(fruitMastPage, "Devil Fruit Mastery Grind", 1)
 	addToggle(fruitMastPage, "Auto Fruit Mastery", "AutoFruitMastery", 2, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "Fruit Mastery ON" or "Idle")
 	end)
 	addTextBoxRow(fruitMastPage, "Fruit Tool", "Blank = Auto Fruit", "FruitToolName", 3)
@@ -2938,11 +3039,13 @@ createJazzHub = function(config)
 	addSection(seaPage, "Boss & Sea Hunting", 1)
 	addToggle(seaPage, "Auto Hunt Boss", "AutoBoss", 2, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "Boss Hunt ON" or "Idle")
 	end)
 	addDynamicDropdown(seaPage, "Boss Target", "SelectedBoss", getAvailableBosses, 3)
 	addToggle(seaPage, "Auto Sea Beasts & Ships", "AutoSeaEvents", 4, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "Sea Events ON" or "Idle")
 	end)
 
@@ -2950,6 +3053,7 @@ createJazzHub = function(config)
 	addSection(espPage, "Chests, Fruits & ESP", 1)
 	addToggle(espPage, "Auto Chest Farm", "AutoChest", 2, function(on)
 		RuntimeState.CancelMoveFlag = false
+		if not on then resetCombatState() end
 		setStatus(on and "Auto Chest ON" or "Idle")
 	end)
 	addToggle(espPage, "Devil Fruit ESP", "FruitESP", 3, function(on)
@@ -3048,20 +3152,7 @@ createJazzHub = function(config)
 
 	closeBtn.MouseButton1Click:Connect(function()
 		RuntimeState.Running = false
-		config.Farming = false
-		config.AutoQuest = false
-		config.AutoCDK = false
-		config.AutoTTK = false
-		config.AutoBounty = false
-		config.AutoUnlockRaceV4 = false
-		config.AutoTrial = false
-		config.AutoRaid = false
-		config.AutoFruitMastery = false
-		config.AutoChest = false
-		config.AutoSeaEvents = false
-		config.AutoBoss = false
-		cancelActiveMove()
-		HitboxModule.resetAll()
+		stopAllAutomation()
 		ESPModule.clearAll()
 		if keyConn then
 			keyConn:Disconnect()
@@ -3159,60 +3250,99 @@ task.spawn(function()
 		end
 
 		if Config.AutoTrial then
+			if RuntimeState.ActiveMode ~= "AutoTrial" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoTrial"
+			end
 			EventModule.stepTrial()
 			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoRaid then
+			if RuntimeState.ActiveMode ~= "AutoRaid" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoRaid"
+			end
 			RaidAndFruitModule.stepRaid()
 			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoFruitMastery then
+			if RuntimeState.ActiveMode ~= "AutoFruitMastery" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoFruitMastery"
+			end
 			RaidAndFruitModule.stepFruitMastery()
 			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoUnlockRaceV4 then
+			if RuntimeState.ActiveMode ~= "AutoUnlockRaceV4" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoUnlockRaceV4"
+			end
 			EventModule.stepRaceUnlock()
 			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoCDK then
+			if RuntimeState.ActiveMode ~= "AutoCDK" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoCDK"
+			end
 			SwordQuestModule.stepCDK()
 			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoTTK then
+			if RuntimeState.ActiveMode ~= "AutoTTK" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoTTK"
+			end
 			SwordQuestModule.stepTTK()
 			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoBounty then
+			if RuntimeState.ActiveMode ~= "AutoBounty" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoBounty"
+			end
 			BountyModule.step()
 			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoChest then
-			HitboxModule.resetAll()
+			if RuntimeState.ActiveMode ~= "AutoChest" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoChest"
+			end
 			ESPModule.stepAutoChest()
 			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoSeaEvents and EventModule.stepSeaEvents() then
+			if RuntimeState.ActiveMode ~= "AutoSeaEvents" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoSeaEvents"
+			end
 			task.wait(0.08)
 			continue
 		end
 
 		if Config.AutoBoss then
+			if RuntimeState.ActiveMode ~= "AutoBoss" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "AutoBoss"
+			end
 			local specificBoss = (Config.SelectedBoss and Config.SelectedBoss ~= "" and Config.SelectedBoss ~= "Any Boss")
 				and Config.SelectedBoss
 				or nil
@@ -3234,13 +3364,18 @@ task.spawn(function()
 		end
 
 		if not Config.Farming and not Config.AutoQuest then
-			HitboxModule.resetAll()
-			setCharacterNoclip(false)
-			local _, curRoot = getCharacterParts()
-			clearBodyHover(curRoot)
+			if RuntimeState.ActiveMode ~= "Idle" then
+				resetCombatState()
+				RuntimeState.ActiveMode = "Idle"
+			end
 			setStatus("Idle")
 			task.wait(0.2)
 			continue
+		end
+
+		if RuntimeState.ActiveMode ~= "Farming" then
+			resetCombatState()
+			RuntimeState.ActiveMode = "Farming"
 		end
 
 		local _, myRoot, myHum = getCharacterParts()
@@ -3266,6 +3401,11 @@ task.spawn(function()
 			end
 			task.wait(0.4)
 			continue
+		end
+
+		-- Optional secret/progression quest remote check
+		if Config.AutoSecretQuest then
+			trySecretQuestCheck()
 		end
 
 		-- Prefer matching the currently active quest if one is already accepted; otherwise pick by player level
